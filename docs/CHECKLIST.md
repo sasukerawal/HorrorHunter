@@ -114,7 +114,7 @@ Ticked items in Phases 1 to 3 are proven by a test **in the test copy** (2026-12
 - [ ] Map choice or voting in the lobby
 
 ## Phase 6: Polish and release
-- [ ] Credits screen for the four character models (CC BY 4.0 requires it): Lukas Bobor, Bulat.Shakirov, GerardoA400, Bento. **The live game needs this too**
+- [x] Credits screen for the four character models (CC BY 4.0 requires it): Lukas Bobor, Bulat.Shakirov, GerardoA400, Bento
 - [ ] Settings: sensitivity, invert, field of view, volume, graphics quality
 - [ ] Reduced flashing and camera shake option, on by default when the device asks for reduced motion
 - [ ] Joystick speed follows how far it is pushed

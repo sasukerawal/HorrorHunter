@@ -35,13 +35,15 @@
 - "VOICE: NO MIC" shows in red before the first talk press
 - Not tested: a real phone, real people, players on different home networks (voice then needs a TURN server or uses the slower way through the server)
 
+- Small: the hunter's gun slips inside a door when pressed against it; the "open door" hint is hard to read on a lit door
+- Render did not deploy by itself after a push (all earlier deploys were manual). Check it after each push
+
 ## Next
 1. Test on a real phone and play with real people
 2. Phase 6: privacy texts, security headers, settings, share link
 
 ## Waiting on you
 - Play it and say what feels wrong
-- Before going live: set `ALLOWED_ORIGINS` and `TRUST_PROXY=1` on Render
 - Yes or no to six free (CC0) textures, about 36 MB to download
 
 ## Baseline: original game, before any changes
@@ -107,3 +109,4 @@ Four character models make up almost all of the download.
 | 2026-12-22 | Everything moved into the project on the branch `new-game` and pushed to GitHub |
 | 2026-12-22 | Five problems fixed, each by its own agent, then reviewed: voice link, shots, clock after a reload, play again, and a fault in the movement test itself. The testers were stopped on the user's request and the last problems were fixed without agents |
 | 2026-12-22 | New game pushed to `main` on the user's request |
+| 2026-12-22 | **The new game is live** on Vercel and Render, with `ALLOWED_ORIGINS` and `TRUST_PROXY` set. Checked on the live site with two browsers: room, match, reload, three hits count, other websites are refused |

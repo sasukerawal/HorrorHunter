@@ -14,7 +14,7 @@ Bio-Horror (repo name: HorrorHunter) is a browser multiplayer horror FPS. One hu
 |---|---|
 | Client | Three.js 0.163, Vite 5, plain JavaScript |
 | Server | Node, Express, Socket.IO 4 (`server/index.cjs`) |
-| Hosting | Frontend on Vercel, server on Render |
+| Hosting | Frontend on Vercel, server on Render (free plan), both from `main`. Render needs `ALLOWED_ORIGINS` (the site's address; a new domain must be added there) and `TRUST_PROXY=1` |
 | Heart rate | Worked out by the server from what happens in the match (`server/heart.cjs`). No camera |
 | Face expression | MediaPipe FaceLandmarker, every 0.6 s |
 | Voice | WebRTC, falling back to audio sent through the Socket.IO server |
