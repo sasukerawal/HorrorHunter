@@ -1,8 +1,9 @@
 // src/volumetricFlashlight.js — SpotLight + visible volumetric cone
 import * as THREE from 'three'
+import { createFlicker, flickerAt } from './lampFlicker.js'
 
-const BEAM_LENGTH    = 65
-const BEAM_ANGLE     = Math.PI / 5.5  // ~32.7 deg — wider cone, more area lit
+const BEAM_LENGTH    = 18            // the clear reach of the hunter's flashlight (m)
+const BEAM_ANGLE     = Math.PI / 7.2  // 25 deg half angle
 const BASE_INTENSITY = 200            // high intensity so surfaces inside cone are clearly visible
 
 const VOLUMETRIC_VS = /* glsl */`
@@ -78,7 +79,7 @@ const VOLUMETRIC_FS = /* glsl */`
 
         // Fear micro-flicker
         float fearFlicker = 1.0 - uFear * 0.32 *
-            (0.5 + 0.5 * sin(uTime * 63.0 + vLocalPos.x * 10.0 + vLocalPos.y * 13.0));
+            (0.5 + 0.5 * sin(uTime * 7.0 + vLocalPos.x * 10.0 + vLocalPos.y * 13.0));
 
         float mist  = distanceFade * lensFade * (rim + core) * dust * bands * fearFlicker;
         float alpha = mist * uIntensity * uFlicker;
@@ -95,7 +96,7 @@ export class VolumetricFlashlight {
         this.camera = camera
 
         // ───── Scene illumination (real spotlight) ─────
-        this.light = new THREE.SpotLight('#fff5e0', BASE_INTENSITY, BEAM_LENGTH, BEAM_ANGLE, 0.15, 1.0)
+        this.light = new THREE.SpotLight('#fff5e0', BASE_INTENSITY, BEAM_LENGTH, BEAM_ANGLE, 0.35, 1.2)
         this.light.position.set(0, -0.03, 0)
         camera.add(this.light)
         camera.add(this.light.target)
@@ -141,11 +142,10 @@ export class VolumetricFlashlight {
         this.fxScene.add(this.cone)
 
         this._isOn           = true
-        this._flickerTimer   = 0
+        this._flicker        = createFlicker(0)
         this._uniformTimer   = 0
         this._timeAcc        = 0
         this._currentFlicker = 1.0
-        this._flickerTarget  = 1.0
     }
 
     update(delta, fearLevel = 0) {
@@ -160,25 +160,9 @@ export class VolumetricFlashlight {
             this.uniforms.uLOD.value       = fearLevel > 0.4 ? 1.0 : 0.0
         }
 
-        // Flicker picks new TARGETS at the same cadence, but the actual value
-        // eases toward them — instant snapping read as jitter, easing reads as
-        // a dying bulb. Fast enough (dt*28) to still feel like a flicker.
-        if (fearLevel > 0.9) {
-            this._flickerTimer += delta
-            if (this._flickerTimer > 0.07) {
-                this._flickerTimer  = 0
-                this._flickerTarget = Math.random() < 0.15 ? 0.2 : (0.65 + Math.random() * 0.4)
-            }
-        } else if (fearLevel > 0.75) {
-            this._flickerTimer += delta
-            if (this._flickerTimer > 0.10 + Math.random() * 0.10) {
-                this._flickerTimer  = 0
-                this._flickerTarget = Math.random() < 0.08 ? 0.4 : (0.8 + Math.random() * 0.25)
-            }
-        } else {
-            this._flickerTarget = 1.0
-        }
-        this._currentFlicker += (this._flickerTarget - this._currentFlicker) * Math.min(1, delta * 28)
+        // High fear: the torch wavers and now and then dips, like a dying bulb (see lampFlicker.js for the safety limit)
+        const wild = Math.min(1, Math.max(0, (fearLevel - 0.75) / 0.2))
+        this._currentFlicker = flickerAt(this._flicker, performance.now() / 1000, wild * 0.7, 3)
         this.uniforms.uFlicker.value = this._currentFlicker
 
         // Cone lives in fxScene — sync its world transform from the camera each frame.

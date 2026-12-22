@@ -1,10 +1,11 @@
 // src/player.js — FPS Player Controller (accel/friction physics, coyote, jump-buffer, wall-slide, phase, hide)
 import * as THREE from 'three'
+import { showHideFrame } from './hideFrame.js'
 
 const COYOTE_TIME      = 0.10
 const JUMP_BUFFER      = 0.15
-const PHASE_DURATION   = 1.5
-const PHASE_COOLDOWN   = 10.0
+export const PHASE_DURATION = 1.5
+export const PHASE_COOLDOWN = 10.0
 const PHASE_STAMINA    = 20
 const STAMINA_REGEN    = 8     // per-second
 const STAMINA_MAX      = 100
@@ -100,9 +101,15 @@ export class Player {
         this._gpPrevButtons    = []
         this._gpCurrButtons    = []   // double-buffered with prev — no per-frame allocation
         this._gpConnected      = false
+        this._gpDash           = false  // LB held; combined with Shift and the touch dash
+        this._tmpStick         = new THREE.Vector2()
+        // On-screen stick and dash, set by main.js
+        this._touchMove        = new THREE.Vector2()
+        this._touchDash        = false
         // Readable by main.js; cleared after read
         this.gpInteractJustPressed = false
         this.gpFlashJustPressed    = false
+        this.gpFireJustPressed     = false  // RT, read by main.js
 
         // Peer
         this.peerPosition = new THREE.Vector3(0, 1.7, -5)
@@ -139,29 +146,63 @@ export class Player {
         this.camera.quaternion.setFromEuler(this.euler)
     }
 
-    _pollGamepad() {
-        const gamepads = navigator.getGamepads ? navigator.getGamepads() : []
-        let gp = null
-        for (const g of gamepads) { if (g?.connected) { gp = g; break } }
-        this._gpConnected = !!gp
-        if (!gp) { this._gpMove.set(0, 0); this._gpLook.set(0, 0); return }
+    // Public: analogue stick from the on-screen joystick (y positive = down)
+    setTouchMove(x, y) { this._radial(x, y, this._touchMove) }
+    setTouchDash(on) { this._touchDash = !!on }
 
+    // Public: drop every held input (finger lifted or lost, tab hidden, window blurred)
+    releaseInputs() {
+        this.keys.w = this.keys.a = this.keys.s = this.keys.d = false
+        this.keys.space = this.keys.shift = false
+        this._touchMove.set(0, 0)
+        this._touchDash = false
+    }
+
+    // Radial dead zone that rescales so a small push starts from zero
+    _radial(x, y, out) {
         const DEAD = 0.15
-        const ax   = v => Math.abs(v) > DEAD ? v : 0
-        this._gpMove.set(ax(gp.axes[0] ?? 0), ax(gp.axes[1] ?? 0))
-        this._gpLook.set(ax(gp.axes[2] ?? 0), ax(gp.axes[3] ?? 0))
+        const m = Math.hypot(x, y)
+        if (m < DEAD) return out.set(0, 0)
+        const s = Math.min(1, (m - DEAD) / (1 - DEAD)) / m
+        return out.set(x * s, y * s)
+    }
 
+    // Pads are looked for twice a second; the buttons and sticks are read every frame only while one is connected
+    _pollGamepad(dt = 0) {
+        this._padScan = (this._padScan ?? 0) - dt
+        if (this._padScan <= 0) {
+            this._padScan = 0.5
+            this._padLive = !!navigator.getGamepads && [...navigator.getGamepads()].some((g) => g?.connected)
+        }
+        if (!this._padLive && !this._gpConnected) return
+        const pads = this._padLive && navigator.getGamepads ? navigator.getGamepads() : []
+        const move = this._gpMove.set(0, 0)
+        const look = this._gpLook.set(0, 0)
         const curr = this._gpCurrButtons
-        curr.length = gp.buttons.length
-        for (let i = 0; i < gp.buttons.length; i++) curr[i] = gp.buttons[i].pressed
+        curr.length = 17
+        curr.fill(false)
+        this._gpConnected = false
+        // Combine all connected pads: the most deflected stick wins and buttons are OR-ed,
+        // so an idle pad cannot hide input from another one
+        for (const g of pads) {
+            if (!g?.connected) continue
+            this._gpConnected = true
+            const m = this._radial(g.axes[0] ?? 0, g.axes[1] ?? 0, this._tmpStick)
+            if (m.lengthSq() > move.lengthSq()) move.copy(m)
+            const l = this._radial(g.axes[2] ?? 0, g.axes[3] ?? 0, this._tmpStick)
+            if (l.lengthSq() > look.lengthSq()) look.copy(l)
+            for (let i = 0; i < 17 && i < g.buttons.length; i++) if (g.buttons[i].pressed) curr[i] = true
+        }
+
         const prev = this._gpPrevButtons
         const rose = i => curr[i] && !prev[i]
 
+        this._gpDash = !!curr[4]   // LB held — dash, separate from keyboard Shift
         if (rose(0)) { this.keys.space = true; this.jumpBufferTimer = JUMP_BUFFER }  // A = jump
-        if (curr[4]) this.keys.shift = true; else if (!curr[4]) this.keys.shift = false  // LB = dash
         if (rose(1)) this.gpInteractJustPressed = true   // B = interact
         if (rose(3)) this.gpFlashJustPressed    = true   // Y = flashlight
         if (rose(2) && this.role === 'prey') this.tryPhase(this.lastFear)  // X = phase
+        if (rose(7)) this.gpFireJustPressed     = true   // RT = fire net gun (hunter, read in main.js)
 
         // Swap buffers instead of allocating a new array every frame
         this._gpCurrButtons = prev
@@ -170,12 +211,15 @@ export class Player {
 
     _setupInput() {
         document.addEventListener('click', () => {
-            const isMobile = 'ontouchstart' in window
-            if (isMobile) return
+            // Touch-ui is decided by the input actually used (see main.js), not by the device
+            if (document.body.classList.contains('touch-ui')) return
             if (document.getElementById('ui-overlay').classList.contains('hidden')) {
-                document.body.requestPointerLock()
+                document.body.requestPointerLock()?.catch?.(() => {})   // refused right after Esc: the next click asks again
             }
         })
+
+        window.addEventListener('blur', () => this.releaseInputs())
+        document.addEventListener('visibilitychange', () => { if (document.hidden) this.releaseInputs() })
 
         document.addEventListener('pointerlockchange', () => {
             this.isLocked = document.pointerLockElement === document.body
@@ -415,12 +459,7 @@ export class Player {
             if (this.onPhaseDenied) this.onPhaseDenied('stamina')
             return false
         }
-        // Fear gate — main.js sets this.lastFear so the player can self-check without a tight coupling
-        const fear = currentFear ?? this.lastFear ?? 0
-        if (fear <= 0.5) {
-            if (this.onPhaseDenied) this.onPhaseDenied('fear')
-            return false
-        }
+        const fear = currentFear ?? this.lastFear ?? 0   // no fear requirement: the server decides cooldown and stamina
         this.isPhasing     = true
         this.phaseTimer    = PHASE_DURATION
         this.phaseCooldown = PHASE_COOLDOWN
@@ -479,6 +518,9 @@ export class Player {
         this.hideYawCenter = locker.lockedYaw
         this.euler.y       = locker.lockedYaw
         this.camera.quaternion.setFromEuler(this.euler)
+        this.camera.position.set(locker.viewX, this.position.y, locker.viewZ)   // just inside the front
+        locker.setFrontVisible(false)
+        showHideFrame(true)
         this.velocity.set(0, 0, 0)
         if (this.onHideEnter) this.onHideEnter()
         return true
@@ -487,6 +529,8 @@ export class Player {
     exitHide() {
         if (!this.isHiding) return
         if (this.hideExitPos) this.position.copy(this.hideExitPos)
+        this._activeLocker?.setFrontVisible(true)
+        showHideFrame(false)
         this.isHiding      = false
         this._activeLocker = null
         this.hideExitPos   = null
@@ -494,16 +538,25 @@ export class Player {
     }
 
     // ─── PER-FRAME ──────────────────────────────────────────────────
-    update(dt, fearModifiers = {}, currentFear = 0) {
-        this._pollGamepad()
+    // realDt: uncapped real time, used for cooldowns and the stun timer (movement uses dt)
+    update(dt, fearModifiers = {}, currentFear = 0, realDt = dt) {
+        this._pollGamepad(realDt)
         this.lastFear = currentFear
+
+        // Prey crouch to 0.6 m in front of a vent face; body height follows the eye so feet stay on the floor
+        if (this.role === 'prey' && this.engine.eyeHeightFor) {
+            const eye = this.engine.eyeHeightFor('prey', this.position.x, this.position.z)
+            const step = (eye - this.height) * Math.min(1, dt * 12)   // from the body height, never from position.y:
+            this.height += step                                       // that would pull jumps down and climb on raised floors
+            this.position.y += step
+        }
 
         // Stamina regen
         if (this.stamina < STAMINA_MAX) {
             this.stamina = Math.min(STAMINA_MAX, this.stamina + STAMINA_REGEN * dt)
         }
-        if (this.phaseCooldown > 0) this.phaseCooldown = Math.max(0, this.phaseCooldown - dt)
-        if (this.stunTimer > 0) this.stunTimer = Math.max(0, this.stunTimer - dt)
+        if (this.phaseCooldown > 0) this.phaseCooldown = Math.max(0, this.phaseCooldown - realDt)
+        if (this.stunTimer > 0) this.stunTimer = Math.max(0, this.stunTimer - realDt)
 
         // Phase tick
         if (this.isPhasing) {
@@ -513,7 +566,8 @@ export class Player {
 
         // Frozen while hiding — only camera-shake decays
         if (this.isHiding) {
-            this.camera.position.copy(this.position)
+            if (this._activeLocker) this.camera.position.set(this._activeLocker.viewX, this.position.y, this._activeLocker.viewZ)
+            else this.camera.position.copy(this.position)
             this._applyCameraShake(dt)
             return
         }
@@ -540,12 +594,12 @@ export class Player {
         if (this.keys.a) dir.addScaledVector(camRight,   -1)
         if (this.keys.d) dir.addScaledVector(camRight,    1)
 
-        // Gamepad left stick — additive with keyboard
-        if (this._gpMove.lengthSq() > 0.01) {
-            dir.addScaledVector(camForward, -this._gpMove.y)
-            dir.addScaledVector(camRight,    this._gpMove.x)
+        // Analogue sticks (gamepad + on-screen) add to the keys. A part push gives a shorter vector, so it walks slower
+        for (const v of [this._gpMove, this._touchMove]) {
+            dir.addScaledVector(camForward, -v.y)
+            dir.addScaledVector(camRight,    v.x)
         }
-        if (dir.lengthSq() > 0) dir.normalize()
+        if (dir.lengthSq() > 1) dir.normalize()
 
         // Gamepad right stick — camera look
         if (this._gpLook.lengthSq() > 0.01) {
@@ -557,7 +611,8 @@ export class Player {
         }
 
         // Dash (Prey only, disabled if fear too high)
-        if (this.role === 'prey' && this.keys.shift && this.dashCooldown <= 0 && (fearModifiers.dashEnabled ?? true)) {
+        const dashHeld = this.keys.shift || this._gpDash || this._touchDash
+        if (this.role === 'prey' && dashHeld && this.dashCooldown <= 0 && (fearModifiers.dashEnabled ?? true)) {
             this.isDashing = true
             this.dashTimer = 0.3
             this.dashCooldown = 1.5
@@ -568,7 +623,7 @@ export class Player {
             this.dashTimer -= dt
             if (this.dashTimer <= 0) this.isDashing = false
         }
-        if (this.dashCooldown > 0) this.dashCooldown -= dt
+        if (this.dashCooldown > 0) this.dashCooldown -= realDt
 
         // ─── ACCEL/FRICTION INTEGRATION (formula: v += (input*accel - v*friction) * dt) ───
         const friction  = this.isOnGround ? this.groundFriction : this.airFriction
@@ -776,36 +831,17 @@ export class Player {
         return this.camera.getWorldDirection(this._lookDir)
     }
 
-    updatePeer(data) {
-        if (!this.peerMesh) return
-        this.peerIsPhasing    = !!data.isPhasing
-        this.peerIsHiding     = !!data.isHiding
-        this.peerFlashlightOn = data.flashlightOn !== false
-
-        // Hide peer while they are in a locker, OR when the peer is the hunter
-        // with their flashlight off (hunter becomes a shadow in the dark).
-        const hunterStealth = this.peerRole === 'hunter' && !this.peerFlashlightOn
-        this.peerMesh.visible = !this.peerIsHiding && !hunterStealth
-        this.peerPosition.set(data.x, data.y, data.z)
-        this.peerMesh.position.copy(this.peerPosition)
-
-        // Phase translucency — traversing every child at 30 Hz is wasteful,
-        // so only touch materials when the phase state actually flips.
-        const op = this.peerIsPhasing ? 0.3 : 1.0
-        if (op !== this._peerLastOpacity) {
-            this._peerLastOpacity = op
-            this.peerMesh.traverse((child) => {
-                if (child.material) {
-                    child.material.opacity = op
-                    child.material.transparent = op < 1
-                }
-            })
-        }
-
-        if (data.ry !== undefined) this.peerMesh.rotation.y = data.ry
-        if (this.peerHead && data.rx !== undefined) {
-            this.peerHead.rotation.x = Math.max(-Math.PI / 3, Math.min(Math.PI / 3, data.rx))
-        }
+    // A body template for one other player (built once per role by peers.js, then cloned per player)
+    buildBodyTemplate(role) {
+        const savedMesh = this.peerMesh, savedHead = this.peerHead
+        this.peerMesh = new THREE.Group()
+        this.peerHead = null
+        if (role === 'hunter') this._buildHumanoidPeer()
+        else this._buildCatPeer()
+        const out = { group: this.peerMesh, head: this.peerHead }
+        this.peerMesh = savedMesh
+        this.peerHead = savedHead
+        return out
     }
 
     getPeerDistance() {

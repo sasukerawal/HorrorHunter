@@ -1,5 +1,9 @@
 // src/viewmodel.js — Procedural First-Person Viewmodels (Net Gun + Flashlight)
 import * as THREE from 'three'
+import { handGeometry } from './figures.js'
+
+// Share of its own light for the hunter's gun and flashlight: a dim, faint body in the dark (the room is not lit by it)
+const VM_EMISSIVE = 0.25
 
 export class Viewmodel {
     constructor(camera, role) {
@@ -7,10 +11,16 @@ export class Viewmodel {
         this.role = role
         this.group = new THREE.Group()
         this._bobPhase = 0
+        // Recoil spring (metres along the gun axis). Stepped at a fixed 240 Hz so the
+        // kick looks the same at any frame rate.
+        this._recoilX = 0
+        this._recoilV = 0
+        this._muzzleFlashT = 0
 
         if (role === 'hunter') {
             this._buildNetGun()
             this._buildFlashlight()
+            this._buildHunterHands()
         } else {
             this._buildPreyHands()
         }
@@ -26,8 +36,11 @@ export class Viewmodel {
 
         // Barrel — long dark cyan cylinder
         const barrelGeo = new THREE.CylinderGeometry(0.025, 0.03, 0.45, 8)
+        // A faint light of their own (emissive: no light reaches the room; the hunter sees the gun in the dark)
         const barrelMat = new THREE.MeshStandardMaterial({
             color: '#115566',
+            emissive: '#1d4d59',
+            emissiveIntensity: VM_EMISSIVE,
             roughness: 0.4,
             metalness: 0.7
         })
@@ -49,7 +62,7 @@ export class Viewmodel {
 
         // Stock / grip — small box behind
         const gripGeo = new THREE.BoxGeometry(0.04, 0.08, 0.06)
-        const gripMat = new THREE.MeshStandardMaterial({ color: '#222222', roughness: 0.9 })
+        const gripMat = new THREE.MeshStandardMaterial({ color: '#222222', emissive: '#2a2a2a', emissiveIntensity: VM_EMISSIVE, roughness: 0.9 })
         const grip = new THREE.Mesh(gripGeo, gripMat)
         grip.position.set(0, -0.04, 0.12)
         gunGroup.add(grip)
@@ -73,6 +86,8 @@ export class Viewmodel {
         const bodyGeo = new THREE.CylinderGeometry(0.025, 0.02, 0.2, 8)
         const bodyMat = new THREE.MeshStandardMaterial({
             color: '#555555',
+            emissive: '#3a3a3a',
+            emissiveIntensity: VM_EMISSIVE,
             roughness: 0.7,
             metalness: 0.4
         })
@@ -102,42 +117,46 @@ export class Viewmodel {
         this._flGroup = flGroup
     }
 
-    // ── PREY: simple hands ──
-    _buildPreyHands() {
-        // Two small boxes representing fists
-        const handMat = new THREE.MeshStandardMaterial({
-            color: '#8b7355',
-            roughness: 0.9
-        })
-
-        const rightHand = new THREE.Mesh(
-            new THREE.BoxGeometry(0.06, 0.04, 0.1),
-            handMat
-        )
-        rightHand.position.set(0.05, -0.02, -0.08)
-        this.group.add(rightHand)
-
-        const leftHand = new THREE.Mesh(
-            new THREE.BoxGeometry(0.06, 0.04, 0.1),
-            handMat.clone()
-        )
-        leftHand.position.set(-0.55, -0.02, -0.08)
-        this.group.add(leftHand)
-
-        this._hands = [rightHand, leftHand]
+    // ── HUNTER: HANDS (baked in tools/bake-figures.mjs). The gun hand is part of the gun, so it kicks back with it;
+    // the lamp hand is not moved by the recoil. One mesh per hand: two draw calls.
+    _buildHunterHands() {
+        const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, emissive: '#2a1210', emissiveIntensity: VM_EMISSIVE })
+        this._gunGroup.add(new THREE.Mesh(handGeometry('hunterHands', 'right'), mat))
+        this.group.add(new THREE.Mesh(handGeometry('hunterHands', 'left'), mat))
     }
 
-    // ── Fire recoil animation (Hunter only) ──
+    // ── PREY: two bare hands, one mesh per hand (baked in tools/bake-figures.mjs) ──
+    _buildPreyHands() {
+        const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })
+        const right = new THREE.Mesh(handGeometry('preyHands', 'right'), mat)
+        this.group.add(right)
+        const left = new THREE.Mesh(handGeometry('preyHands', 'left'), mat)
+        this.group.add(left)
+        this._hands = [right, left]
+    }
+
+    // ── Fire recoil (Hunter only): short kick back, damped spring return ──
     fireRecoil() {
         if (!this._gunGroup) return
-        // Quick kick-back then return
-        const orig = this._gunGroup.position.z
-        this._gunGroup.position.z = orig + 0.08
-        if (this._muzzleMesh) {
-            this._muzzleMesh.material.color.set('#ffffff')
-            setTimeout(() => this._muzzleMesh.material.color.set('#00ffcc'), 60)
+        this._recoilV += 4.5          // initial kick speed; peak ~0.058 m after ~33 ms
+        this._muzzleFlashT = 0.06     // muzzle goes white for 60 ms of game time
+        if (this._muzzleMesh) this._muzzleMesh.material.color.set('#ffffff')
+    }
+
+    _stepRecoil(dt) {
+        const K = 900, C = 42, H = 1 / 240   // ω ≈ 30 rad/s, ζ ≈ 0.7
+        let t = Math.min(dt, 0.1)
+        while (t > 1e-9) {
+            const h = Math.min(H, t)
+            this._recoilV += (-K * this._recoilX - C * this._recoilV) * h
+            this._recoilX += this._recoilV * h
+            t -= h
         }
-        setTimeout(() => { this._gunGroup.position.z = orig }, 100)
+        if (this._gunGroup) this._gunGroup.position.z = this._recoilX
+        if (this._muzzleFlashT > 0) {
+            this._muzzleFlashT -= dt
+            if (this._muzzleFlashT <= 0 && this._muzzleMesh) this._muzzleMesh.material.color.set('#00ffcc')
+        }
     }
 
     // ── Set opacity on every mesh in the viewmodel (used for Phase fade) ──
@@ -153,6 +172,7 @@ export class Viewmodel {
 
     // ── Frame update: Sway & Bob ──
     update(dt, isMoving, isDashing) {
+        this._stepRecoil(dt)
         this._bobPhase += dt * (isMoving ? (isDashing ? 14 : 7) : 1.5)
 
         const bobAmplitude = isMoving ? (isDashing ? 0.04 : 0.02) : 0.003

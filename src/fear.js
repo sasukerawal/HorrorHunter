@@ -1,116 +1,119 @@
-// src/fear.js — Biometric Fear System
-//
-// Fear uses a PRIORITY CASCADE — the highest-confidence source leads:
-//
-//   Tier 1 (BPM reliable, confidence ≥ 0.35):
-//       fear = 0.55·BPM  + 0.25·Face  + 0.20·Proximity
-//
-//   Tier 2 (BPM unreliable, face emotion available):
-//       fear = 0.55·Face + 0.25·Voice + 0.20·Proximity
-//
-//   Tier 3 (no BPM, no face, voice active):
-//       fear = 0.55·Voice + 0.45·Proximity
-//
-//   Tier 4 (no biometrics at all):
-//       fear = Proximity
-//
-// Bad BPM never drives gameplay — it falls through to the next tier.
-// The active source name is available via getActiveSource() for the HUD.
+// src/fear.js — the prey's fear, read from the server's heart. The server works out the prey's bpm
+// (server/heart.cjs) and sends it in `heart` events; this file only smooths it and turns it into fear.
+// Method names are kept from the old camera version so sound, effects and HUD keep working.
+
+// Copies of server RULES.heart numbers. tests/fear.test.mjs checks they still match server/match.cjs.
+export const HEART = { restBpm: 65, fearBase: 65, fearSpan: 95 }
+
+export const PREY_FEAR_SPEED_BOOST = 0.15
+const CONF_GATE = 0.35          // kept for callers that import it; not used by the heart reader
+const SMOOTH_HALF_S = 0.6       // the shown bpm moves half way to a new target in this time
+const HEART_STALE_MS = 4000     // after this long without a heart message, the rest bpm is used
+
+const clamp01 = (v) => Math.max(0, Math.min(1, v))
+
 export class FearSystem {
     constructor() {
-        this.baseBPM = 75
-        this.currentBPM = 75
+        this.targetBPM = HEART.restBpm   // the server's bpm (or the rest bpm before any message)
+        this.currentBPM = HEART.restBpm  // smoothed; what is shown and used for fear
         this.currentFear = 0
-        this.hunterDistance = Infinity
-        this._bpmNoise = 0
-        this._noiseTimer = 0
-        this._voiceFear = 0       // fed from voice.js
-        this._activeSource = 'Proximity'   // last cascade tier that led fear
+        this.beatAt = null               // server ms of the last beat
+        this.beatMs = null               // interval between beats, ms
+        this.beatNo = null               // number of the last beat
+        this._offset = null              // server clock minus local clock, ms (from the event's `at`)
+        this._localMs = 0                // local clock advanced by update(), ms
+        this._heardAtMs = -Infinity      // local ms of the last heart message
+        this._mineAtMs = -Infinity       // local ms of the last `mine` (rest) message
     }
 
     /**
-     * @param {number}      dt
-     * @param {number|null} manualBPM      — debug slider override (confidence = 1.0)
-     * @param {number|null} biometricBPM   — from rPPG camera. null = unavailable.
-     * @param {number|null} emotionFear    — 0..1 from MediaPipe blendshapes. null = no face.
-     * @param {number}      bpmConfidence  — 0..1 autocorrelation quality from biometrics.js
+     * Server `heart` event for the prey: { bpm, beatAt, beatMs, beatNo, at }.
+     * `at` is the server clock when it was sent; it sets the clock offset used for the beat ring.
      */
-    update(dt, manualBPM = null, biometricBPM = null, emotionFear = null, bpmConfidence = 0) {
-        this._noiseTimer += dt
-        if (this._noiseTimer > 0.4) {
-            this._bpmNoise = (Math.random() - 0.5) * 10
-            this._noiseTimer = 0
+    setHeart(d) {
+        if (!d || !Number.isFinite(d.bpm)) return
+        this.targetBPM = Math.max(HEART.restBpm - 5, Math.min(180, d.bpm))
+        if (Number.isFinite(d.beatAt)) this.beatAt = d.beatAt
+        if (Number.isFinite(d.beatMs) && d.beatMs > 0) this.beatMs = d.beatMs
+        if (Number.isFinite(d.beatNo)) this.beatNo = d.beatNo
+        if (Number.isFinite(d.at)) this._offset = d.at - this._localMs
+        this._heardAtMs = this._localMs
+    }
+
+    /** Rest-state `mine` event: the prey's own bpm, used only while no heart message has come for a while. */
+    setMine(d) {
+        if (!d || !Number.isFinite(d.bpm)) return
+        this._mineAtMs = this._localMs
+        if (this._localMs - this._heardAtMs > HEART_STALE_MS) this.targetBPM = d.bpm
+    }
+
+    /**
+     * Advance the smoothing by dt seconds and return the fear (0..1).
+     * Extra arguments are accepted and ignored so older callers still work.
+     */
+    update(dt) {
+        this._localMs += dt * 1000
+        if (this._localMs - this._heardAtMs > HEART_STALE_MS && this._localMs - this._mineAtMs > HEART_STALE_MS) {
+            this.targetBPM = HEART.restBpm
         }
-
-        const proximity01 = Math.max(0, 1 - this.hunterDistance / 12)
-
-        // ── BPM computation: manual > biometric > proximity-simulated ──
-        if (manualBPM !== null) {
-            this.currentBPM = manualBPM
-        } else if (biometricBPM !== null) {
-            const proximitySurge = proximity01 * 30
-            this.currentBPM = biometricBPM + proximitySurge + this._bpmNoise * 0.5
-        } else {
-            const proximitySurge = proximity01 * 60
-            this.currentBPM = this.baseBPM + proximitySurge + this._bpmNoise
-        }
-
-        const bpmFactor = Math.max(0, (this.currentBPM - this.baseBPM) / 100)
-
-        // Effective confidence: manual override is always trusted; biometric uses published score
-        const effectiveConf = manualBPM !== null ? 1.0 : bpmConfidence
-        const bpmAvailable  = biometricBPM !== null || manualBPM !== null
-
-        // ── Priority cascade — highest-confidence source leads ──
-        let fused, source
-        if (bpmAvailable && effectiveConf >= 0.35) {
-            // Tier 1: BPM reliable — leads with face/proximity support
-            fused  = 0.55 * bpmFactor + 0.25 * (emotionFear ?? proximity01) + 0.20 * proximity01
-            source = 'BPM'
-        } else if (emotionFear !== null) {
-            // Tier 2: BPM unreliable but face detected — face expression leads
-            fused  = 0.55 * emotionFear + 0.25 * this._voiceFear + 0.20 * proximity01
-            source = 'Face'
-        } else if (this._voiceFear > 0.05) {
-            // Tier 3: No camera data — sustained voice/breathing activity
-            fused  = 0.55 * this._voiceFear + 0.45 * proximity01
-            source = 'Voice'
-        } else {
-            // Tier 4: No biometrics — pure proximity
-            fused  = proximity01
-            source = 'Proximity'
-        }
-
-        this._activeSource = source
-
-        // Temporal smoothing — fear rises/falls over ~0.4 s
-        const SMOOTH = 0.85
-        this.currentFear = this.currentFear * SMOOTH + Math.max(0, Math.min(1, fused)) * (1 - SMOOTH)
+        const keep = Math.pow(0.5, dt / SMOOTH_HALF_S)
+        this.currentBPM = this.targetBPM + (this.currentBPM - this.targetBPM) * keep
+        this.currentFear = clamp01((this.currentBPM - HEART.fearBase) / HEART.fearSpan)
         return this.currentFear
     }
 
-    setHunterDistance(dist) { this.hunterDistance = dist }
+    /** 0..1 progress through the current beat, on the server clock. Null before the first heart message. */
+    beatPhase() {
+        if (this.beatAt === null || !this.beatMs || this._offset === null) return null
+        const serverNow = this._localMs + this._offset
+        const p = ((serverNow - this.beatAt) / this.beatMs) % 1
+        return p < 0 ? p + 1 : p
+    }
 
-    /** Fed from voice.js — 0..1 based on RMS / breathing pattern */
-    setVoiceFear(level) { this._voiceFear = Math.max(0, Math.min(1, level)) }
+    /** Server ms of the next beat (beatAt + beatMs), or null. */
+    nextBeatAt() {
+        return this.beatAt === null || !this.beatMs ? null : this.beatAt + this.beatMs
+    }
+
+    // The old camera inputs: no effect now (kept so main.js and tests do not break).
+    setHunterDistance() {}
+    setBeingSeen() {}
+    setVoiceFear() {}
+    setRestingBPM() {}
 
     getGameplayModifiers() {
         return {
             flashlightFlicker: this.currentFear > 0.6,
-            preySpeed: 1 + this.currentFear * 0.5,
+            preySpeed: 1 + this.currentFear * PREY_FEAR_SPEED_BOOST,
             netAccuracy: 1 - this.currentFear * 0.4,
             dashEnabled: this.currentFear <= 0.8,
             footstepVolume: 0.2 + this.currentFear * 0.8
         }
     }
 
-    getBPM()          { return Math.round(this.currentBPM) }
-    getFear()         { return this.currentFear }
-    /** Which cascade tier is currently driving fear: 'BPM' | 'Face' | 'Voice' | 'Proximity' */
-    getActiveSource() { return this._activeSource }
+    /** The bpm shown and used for the heartbeat (smoothed server value). */
+    getBPM() { return Math.round(this.currentBPM) }
+    /** Same as getBPM now: the server's value is the only one. */
+    getRealBPM() { return Math.round(this.currentBPM) }
+    getFear() { return this.currentFear }
+    /** Which source drives fear: 'Heart' while the server's heart is arriving, else 'Rest'. */
+    getActiveSource() { return this._localMs - this._heardAtMs <= HEART_STALE_MS ? 'Heart' : 'Rest' }
 
     /** Bloom = baseBloom + (fear * maxJitter) — used by NetGun + crosshair sizing */
     getBloom(baseBloom = 0.005, maxJitter = 0.18) {
         return baseBloom + this.currentFear * maxJitter
     }
 }
+
+/** Last finite number of a value or a list; null when none. */
+export function lastValid(v) {
+    if (Array.isArray(v)) {
+        for (let i = v.length - 1; i >= 0; i--) {
+            if (Number.isFinite(v[i])) return clamp01(v[i])
+        }
+        return null
+    }
+    return Number.isFinite(v) ? clamp01(v) : null
+}
+
+export { CONF_GATE }

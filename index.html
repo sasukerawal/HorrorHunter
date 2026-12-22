@@ -3,11 +3,12 @@
 
 <head>
   <meta charset="UTF-8" />
+  <link rel="icon" href="data:," />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <title>BIO-HORROR — 2-Player FPS</title>
-  <meta name="description" content="Multiplayer horror FPS with Biometric Fear System" />
+  <meta name="description" content="Multiplayer horror FPS with a fear system" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Creepster&display=swap"
     rel="stylesheet" />
@@ -27,17 +28,29 @@
 
   <!-- Jumpscare Overlay -->
   <div id="jumpscare-overlay" class="hidden" aria-hidden="true">
-    <img id="jumpscare-image" src="/models/scary%20face%201.jpg" alt="" />
+    <!-- own creature, modelled in code (tools/scare-face.html): it lunges, then its mouth tears open -->
+    <div id="jumpscare-face">
+      <img id="jumpscare-image" src="/scare/face-1.webp" alt="" decoding="async" />
+      <img class="scare-2" src="/scare/face-2.webp" alt="" decoding="async" />
+      <img class="scare-3" src="/scare/face-3.webp" alt="" decoding="async" />
+    </div>
   </div>
 
   <!-- Hunter cue for real-world voice panic spikes -->
   <div id="voice-panic-pulse"></div>
 
   <!-- Interaction Prompt -->
-  <div id="interact-prompt">[E] OPEN DOOR</div>
+  <div id="interact-prompt"><span class="kb-only">[E] OPEN DOOR</span><span class="touch-only">TAP E · OPEN DOOR</span></div>
 
   <!-- Hide-in-locker hint (Prey context) -->
-  <div id="hide-hint">[E] HIDE IN LOCKER</div>
+  <div id="hide-hint"><span class="kb-only">[E] HIDE IN LOCKER</span><span class="touch-only">TAP E · HIDE IN LOCKER</span></div>
+
+  <!-- Calm hint (Prey, standing near a heart monitor) -->
+  <div id="calm-hint">
+    <div class="calm-text"><span class="kb-only">HOLD STILL, CALM DOWN</span><span class="touch-only">HOLD STILL, CALM DOWN</span><span class="pad-only">HOLD STILL, CALM DOWN</span></div>
+    <div class="calm-bar"><div class="calm-fill" id="calm-fill"></div></div>
+    <div class="calm-count" id="calm-count"></div>
+  </div>
 
   <!-- Extraction directional arrow (Prey, when timer expires) -->
   <div id="extraction-arrow" class="hidden">▲</div>
@@ -49,13 +62,6 @@
       <div class="extraction-fill" id="extraction-fill"></div>
     </div>
   </div>
-
-  <!-- Biometric camera — rendered at 2px/2% opacity, NOT display:none:
-       Chrome never fires requestVideoFrameCallback for non-composited videos,
-       which would stall the VitalLens BPM pipeline before its first frame. -->
-  <video id="biometric-cam"
-    style="position:fixed;right:0;bottom:0;width:2px;height:2px;opacity:0.02;pointer-events:none;z-index:5"
-    playsinline autoplay muted></video>
 
   <!-- ======================== MOBILE CONTROLS ======================== -->
   <div id="mobile-controls" class="hidden">
@@ -69,12 +75,15 @@
     <div id="look-zone" class="look-zone"></div>
     <!-- Action buttons -->
     <div id="mobile-action-btns">
-      <button id="m-fire"       class="m-btn m-btn-fire hidden">🎯</button>
-      <button id="m-jump"       class="m-btn">▲</button>
-      <button id="m-interact"   class="m-btn">E</button>
-      <button id="m-flashlight" class="m-btn hidden">🔦</button>
-      <button id="m-phase"      class="m-btn hidden">⚡</button>
-      <button id="m-ptt"        class="m-btn hidden">🎙</button>
+      <button id="m-fire"       class="m-btn m-btn-fire hidden" aria-label="Fire net gun">🎯</button>
+      <button id="btn-mobile-dash" class="m-btn m-btn-text hidden" aria-label="Dash">DASH</button>
+      <button id="m-phase"      class="m-btn hidden" aria-label="Phase shift">⚡</button>
+      <button id="m-jump"       class="m-btn" aria-label="Jump">▲</button>
+      <button id="m-interact"   class="m-btn" aria-label="Interact">E</button>
+      <button id="m-flashlight" class="m-btn hidden" aria-label="Toggle flashlight">🔦</button>
+      <button id="m-ptt"        class="m-btn hidden" aria-label="Hold to talk">🎙</button>
+      <!-- prey only: decoy throw with the count left; shown by hud.start(role) on touch -->
+      <button id="touch-decoy"  class="m-btn m-btn-decoy hidden" aria-label="Throw decoy"><span class="m-btn-label">DECOY</span><span id="decoy-left" class="m-btn-count">2</span></button>
     </div>
   </div>
 
@@ -84,25 +93,20 @@
     <!-- Device test panel (bottom-left of lobby) -->
     <div id="lobby-test-panel">
       <div class="test-panel-title">DEVICE CHECK</div>
-      <div id="test-cam-wrap">
-        <video id="test-cam-video" autoplay muted playsinline></video>
-        <div id="test-bpm-display" class="hidden">BPM: --</div>
-        <div id="test-cam-status">NOT TESTED</div>
-      </div>
       <div id="test-mic-bar-wrap" class="hidden">
         <div class="test-label">MIC LEVEL</div>
         <div id="test-mic-bar"><div id="test-mic-fill"></div></div>
         <div id="test-mic-status"></div>
       </div>
       <div class="test-btns">
-        <button id="btn-test-cam" class="btn-test">📷 CAMERA</button>
         <button id="btn-test-mic" class="btn-test">🎙 MIC</button>
       </div>
+      <p class="mic-note">Voice is sent only while V is held. The microphone is not used for fear.</p>
     </div>
 
     <div class="lobby-container">
       <h1 class="glitch-title" data-text="BIO-HORROR">BIO-HORROR</h1>
-      <p class="subtitle">Multiplayer Horror FPS — Biometric Fear</p>
+      <p class="subtitle">Multiplayer Horror FPS — Fear</p>
 
       <div class="lobby-actions">
         <button id="btn-host" class="btn btn-host">🔦 HOST GAME</button>
@@ -122,16 +126,81 @@
         </div>
         <p class="code-hint">Share this code with your opponents</p>
         <p id="player-count" class="player-count">Players: 1/8</p>
+        <ul id="player-list" class="player-list"></ul>
+        <label class="map-row">MAP
+          <select id="map-select" class="map-select">
+            <option value="hospital">The Hospital</option>
+            <option value="lab">The Lab</option>
+            <option value="overgrown">The Overgrown Wing</option>
+          </select>
+        </label>
         <button id="btn-start-game" class="btn btn-start hidden">🎮 START GAME</button>
+        <span id="start-msg" class="status-msg"></span>
+        <button id="btn-leave-lobby" class="btn btn-copy leave-lobby" type="button">LEAVE ROOM</button>
       </div>
 
       <p id="status-msg" class="status-msg">Choose to Host or Join a game</p>
 
-      <div id="loading-bar" style="display:none">
-        <div class="load-text">Loading scene… <span id="loading-pct">0%</span></div>
-        <div class="load-track">
-          <div id="load-fill"></div>
-        </div>
+      <button id="btn-credits" class="btn btn-credits" type="button">CREDITS</button>
+      <button id="btn-heart" class="btn btn-credits" type="button">HEARTBEAT: FULL</button>
+    </div>
+
+    <!-- Credits (CC BY 4.0 models) -->
+    <div id="credits-panel" class="hidden" role="dialog" aria-modal="true" aria-labelledby="credits-title">
+      <div class="credits-box">
+        <h2 id="credits-title" class="credits-title">CREDITS</h2>
+        <p class="credits-intro">3D character models, licensed under
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.
+          Modified: compressed.</p>
+        <ul class="credits-list">
+          <li>
+            <div class="credit-name">"Horror Doll"</div>
+            <div class="credit-by">by Lukas Bobor</div>
+            <div class="credit-links">
+              <a href="https://sketchfab.com/3d-models/horror-doll-5c9c1294796144249021535eea25aef2" target="_blank" rel="noopener">Source</a>
+              <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">Licence CC BY 4.0</a>
+            </div>
+            <div class="credit-note">Modified: compressed</div>
+          </li>
+          <li>
+            <div class="credit-name">"Horror mask"</div>
+            <div class="credit-by">by Bulat.Shakirov</div>
+            <div class="credit-links">
+              <a href="https://sketchfab.com/3d-models/horror-mask-c548becf104644dd802e158848c8f6b4" target="_blank" rel="noopener">Source</a>
+              <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">Licence CC BY 4.0</a>
+            </div>
+            <div class="credit-note">Modified: compressed</div>
+          </li>
+          <li>
+            <div class="credit-name">"Horror Monster"</div>
+            <div class="credit-by">by GerardoA400</div>
+            <div class="credit-links">
+              <a href="https://sketchfab.com/3d-models/horror-monster-1dbd7d0a89274df08697314d694e090a" target="_blank" rel="noopener">Source</a>
+              <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">Licence CC BY 4.0</a>
+            </div>
+            <div class="credit-note">Modified: compressed</div>
+          </li>
+          <li>
+            <div class="credit-name">"Smily horror monster"</div>
+            <div class="credit-by">by Bento (gostbento)</div>
+            <div class="credit-links">
+              <a href="https://sketchfab.com/3d-models/smily-horror-monster-3d3fc31eddaa409a8f2df564823154e1" target="_blank" rel="noopener">Source</a>
+              <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">Licence CC BY 4.0</a>
+            </div>
+            <div class="credit-note">Modified: compressed</div>
+          </li>
+        </ul>
+        <button id="btn-credits-close" class="btn btn-host credit-close" type="button">BACK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Loading bar: outside the lobby so it stays visible after the lobby hides -->
+  <div id="loading-bar" style="display:none" role="status" aria-live="polite">
+    <div class="load-box">
+      <div class="load-text">Loading scene… <span id="loading-pct">0%</span></div>
+      <div class="load-track">
+        <div id="load-fill"></div>
       </div>
     </div>
   </div>
@@ -145,10 +214,9 @@
       <div id="hud-hp" class="hp-hearts hidden">❤️❤️❤️</div>
     </div>
 
-    <!-- Top right: peer fear (shown to hunter) + biometrics status + fear source -->
+    <!-- Top right: peer fear (shown to hunter) + fear source -->
     <div id="hud-topright">
       <div id="hud-peer-fear"></div>
-      <div id="bpm-source" class="bpm-source"></div>
       <div id="fear-source" class="fear-source hidden"></div>
       <div id="voice-status" class="bpm-source"></div>
     </div>
@@ -172,7 +240,7 @@
       </div>
 
       <div id="phase-wrap" class="meter hidden">
-        <div class="meter-label" id="phase-label">PHASE [Q]</div>
+        <div class="meter-label" id="phase-label"><span class="kb-only">PHASE [Q]</span><span class="touch-only">PHASE · TAP ⚡</span></div>
         <div class="meter-track"><div id="phase-fill" class="meter-fill phase"></div></div>
       </div>
     </div>
@@ -199,6 +267,7 @@
       <div id="ci-footer">
         <div id="ci-countdown">Starting in <span id="ci-cdown">3</span>…</div>
         <div id="ci-skip">TAP / CLICK TO SKIP</div>
+        <div id="ci-help">Press I for help</div>
       </div>
     </div>
   </div>

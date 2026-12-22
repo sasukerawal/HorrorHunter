@@ -1,0 +1,111 @@
+{
+  "id": "hospital",
+  "name": "The Hospital",
+  "wallHeight": 4,
+  "rooms": [
+    {"id":"ambulance-bay","name":"Ambulance Bay","x":-17,"z":-13,"w":14,"d":10},
+    {"id":"triage","name":"Triage","x":-5,"z":-13,"w":10,"d":10},
+    {"id":"operating-theatre","name":"Operating Theatre","x":7,"z":-13,"w":14,"d":10},
+    {"id":"x-ray","name":"X-Ray","x":19,"z":-13,"w":10,"d":10},
+    {"id":"west-corridor","name":"West Corridor","x":-12,"z":-6,"w":24,"d":4},
+    {"id":"east-corridor","name":"East Corridor","x":12,"z":-6,"w":24,"d":4},
+    {"id":"reception","name":"Reception","x":-17,"z":2,"w":14,"d":12},
+    {"id":"waiting-room","name":"Waiting Room","x":-5,"z":2,"w":10,"d":12},
+    {"id":"icu-ward","name":"ICU Ward","x":7,"z":2,"w":14,"d":12},
+    {"id":"pharmacy","name":"Pharmacy","x":19,"z":2,"w":10,"d":12},
+    {"id":"chapel","name":"Chapel","x":-17,"z":13,"w":14,"d":10},
+    {"id":"laundry","name":"Laundry","x":-5,"z":13,"w":10,"d":10},
+    {"id":"morgue","name":"Morgue","x":7,"z":13,"w":14,"d":10},
+    {"id":"boiler-room","name":"Boiler Room","x":19,"z":13,"w":10,"d":10}
+  ],
+  "doors": [
+    {"a":"ambulance-bay","b":"triage","x":-10,"z":-13,"axis":"z","width":2.4},
+    {"a":"ambulance-bay","b":"west-corridor","x":-17,"z":-8,"axis":"x","width":2.4},
+    {"a":"triage","b":"operating-theatre","x":0,"z":-13,"axis":"z","width":2.4},
+    {"a":"operating-theatre","b":"east-corridor","x":7,"z":-8,"axis":"x","width":2.4},
+    {"a":"operating-theatre","b":"x-ray","x":14,"z":-13,"axis":"z","width":2.4},
+    {"a":"x-ray","b":"east-corridor","x":19,"z":-8,"axis":"x","width":2.4},
+    {"a":"west-corridor","b":"east-corridor","x":0,"z":-6,"axis":"z","width":2.4},
+    {"a":"west-corridor","b":"reception","x":-17,"z":-4,"axis":"x","width":2.4},
+    {"a":"west-corridor","b":"waiting-room","x":-5,"z":-4,"axis":"x","width":2.4},
+    {"a":"reception","b":"chapel","x":-17,"z":8,"axis":"x","width":2.4},
+    {"a":"waiting-room","b":"icu-ward","x":0,"z":2,"axis":"z","width":2.4},
+    {"a":"east-corridor","b":"icu-ward","x":7,"z":-4,"axis":"x","width":2.4},
+    {"a":"east-corridor","b":"pharmacy","x":19,"z":-4,"axis":"x","width":2.4},
+    {"a":"pharmacy","b":"boiler-room","x":19,"z":8,"axis":"x","width":2.4},
+    {"a":"icu-ward","b":"morgue","x":7,"z":8,"axis":"x","width":2.4},
+    {"a":"chapel","b":"laundry","x":-10,"z":13,"axis":"z","width":2.4},
+    {"a":"laundry","b":"morgue","x":0,"z":13,"axis":"z","width":2.4},
+    {"a":"morgue","b":"boiler-room","x":14,"z":13,"axis":"z","width":2.4}
+  ],
+  "vents": [
+    {"a":"triage","b":"west-corridor","x":-5,"z":-8,"axis":"x","width":1.2},
+    {"a":"waiting-room","b":"laundry","x":-5,"z":8,"axis":"x","width":1.2},
+    {"a":"icu-ward","b":"pharmacy","x":14,"z":2,"axis":"z","width":1.2}
+  ],
+  "exits": ["ambulance-bay","boiler-room","chapel"],
+  "spawns": [
+    {"role":"hunter","room":"reception","x":-16.62,"z":3.17},
+    {"role":"prey","room":"waiting-room","x":-1.91,"z":2.41},
+    {"role":"prey","room":"triage","x":-4.73,"z":-12.05},
+    {"role":"prey","room":"east-corridor","x":11.54,"z":-5.04},
+    {"role":"prey","room":"east-corridor","x":15.88,"z":-5.49},
+    {"role":"prey","room":"operating-theatre","x":2.88,"z":-14.97},
+    {"role":"prey","room":"east-corridor","x":9.19,"z":-5.77},
+    {"role":"prey","room":"operating-theatre","x":8.24,"z":-12.33}
+  ],
+  "lockers": [
+    {"room":"ambulance-bay","x":-10.3,"z":-16.7,"ry":1.5708},
+    {"room":"reception","x":-23.7,"z":-0.48,"ry":-1.57},
+    {"room":"waiting-room","x":-9.7,"z":-2.44,"ry":-1.57},
+    {"room":"reception","x":-22.78,"z":7.7,"ry":0},
+    {"room":"chapel","x":-10.3,"z":16.8,"ry":1.5708},
+    {"room":"west-corridor","x":-23.7,"z":-6.43,"ry":-1.57},
+    {"room":"laundry","x":-8.36,"z":8.3,"ry":3.14},
+    {"room":"icu-ward","x":0.3,"z":-2.04,"ry":-1.57}
+  ],
+  "monitors": [
+    {"room":"operating-theatre","x":1.5,"z":-17.2},
+    {"room":"x-ray","x":15.5,"z":-8.8},
+    {"room":"icu-ward","x":1.5,"z":-3.2}
+  ],
+  "cover": [
+    {"room":"triage","x":-5.9,"z":-13.4,"kind":"barrel","along":"x"},
+    {"room":"operating-theatre","x":2.1,"z":-14.65,"kind":"crate","along":"x"},
+    {"room":"morgue","x":7.1,"z":10.6,"kind":"gurney","along":"x"},
+    {"room":"laundry","x":-6.4,"z":10.1,"kind":"barrel","along":"x"},
+    {"room":"ambulance-bay","x":-16.9,"z":-11.65,"kind":"gurney","along":"x"},
+    {"room":"chapel","x":-16.15,"z":11.6,"kind":"crate","along":"x"},
+    {"room":"icu-ward","x":7.35,"z":0.6,"kind":"bed","along":"x"},
+    {"room":"west-corridor","x":-6.65,"z":-5.9,"kind":"barrel","along":"x"},
+    {"room":"reception","x":-13.9,"z":1.6,"kind":"gurney","along":"x"},
+    {"room":"pharmacy","x":17.35,"z":-1.9,"kind":"crate","along":"x"},
+    {"room":"east-corridor","x":8.85,"z":-6.15,"kind":"gurney","along":"x"},
+    {"room":"x-ray","x":16.1,"z":-14.4,"kind":"barrel","along":"x"},
+    {"room":"waiting-room","x":-5.9,"z":1.6,"kind":"crate","along":"x"}
+  ],
+  "pickups": [
+    {"room":"laundry","x":-3.86,"z":12.22},
+    {"room":"morgue","x":8.12,"z":12.43},
+    {"room":"west-corridor","x":-11.67,"z":-7.38},
+    {"room":"morgue","x":4.46,"z":12.19},
+    {"room":"triage","x":-6.25,"z":-11.26},
+    {"room":"waiting-room","x":-1.54,"z":-1.81}
+  ],
+  "landmarks": [
+    {"room":"ambulance-bay","x":-17,"z":-13,"type":"ambulance"},
+    {"room":"triage","x":-5,"z":-13,"type":"triage-cots"},
+    {"room":"operating-theatre","x":7,"z":-13,"type":"surgical-lamp"},
+    {"room":"x-ray","x":19,"z":-13,"type":"xray-viewer"},
+    {"room":"west-corridor","x":-12,"z":-6,"type":"wheelchairs"},
+    {"room":"east-corridor","x":12,"z":-6,"type":"vending-machine"},
+    {"room":"reception","x":-17,"z":2,"type":"reception-desk"},
+    {"room":"waiting-room","x":-5,"z":2,"type":"waiting-chairs"},
+    {"room":"icu-ward","x":7,"z":2,"type":"bed-bank"},
+    {"room":"pharmacy","x":19,"z":2,"type":"pill-shelves"},
+    {"room":"chapel","x":-17,"z":13,"type":"altar"},
+    {"room":"laundry","x":-5,"z":13,"type":"laundry-chute"},
+    {"room":"morgue","x":7,"z":13,"type":"body-drawers"},
+    {"room":"boiler-room","x":19,"z":13,"type":"boiler"}
+  ]
+}

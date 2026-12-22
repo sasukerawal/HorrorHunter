@@ -11,6 +11,7 @@ const PANIC_RMS_THRESHOLD = 0.18
 const PANIC_COOLDOWN      = 1.4
 const RECONNECT_MAX_WAIT  = 16000   // ms — cap for exponential back-off
 const RELAY_GRACE_MS      = 2000    // ms — WebRTC gets this long before relay kicks in
+const RELAY_MAX_LAG       = 0.3     // s — relayed voice further behind than this is skipped
 const RELAY_RATE          = 16000   // Hz — mono PCM sample rate for relayed audio
 
 // VAD (Voice Activity Detection) — gates ONLY the PCM relay stream (bandwidth)
@@ -82,6 +83,7 @@ export class VoiceChat {
         this._pcCreatedAt  = new Map()   // peerId → creation timestamp
         this._webrtcLive   = new Set()   // peerIds currently connected over WebRTC
         this._relaySend    = false       // true → stream mic PCM over socket.io
+        this._relayTo      = []          // the players without a direct connection: only they get it
         this._relayRx      = new Map()   // peerId → next scheduled playback time
         this._relayProc    = null        // ScriptProcessorNode capturing mic PCM
         this._statusEl     = null
@@ -174,19 +176,12 @@ export class VoiceChat {
             await Promise.race([this._icePromise, new Promise(r => setTimeout(r, 4000))])
         } catch {}
 
-        try {
-            this.localStream = await navigator.mediaDevices.getUserMedia({
-                audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-                video: false,
-            })
-            this._setupMicAnalyser()
-        } catch (err) {
-            console.warn('[Voice] Microphone unavailable:', err.message)
-        } finally {
-            this._micAttempted = true
-            const queued = this._queuedOffers.splice(0)
-            for (const offer of queued) this._handleVoiceOffer(offer)
-        }
+        // The microphone is asked for only at the first press of the talk button (see _openMic).
+        // Until then every peer has a send-and-receive audio slot with no track, so the track can be
+        // attached later with replaceTrack, without a new negotiation.
+        this._micAttempted = true
+        const queued = this._queuedOffers.splice(0)
+        for (const offer of queued) this._handleVoiceOffer(offer)
 
         for (const peer of peers) {
             if (this._shouldInitiate(peer.id)) this._connectPeer(peer.id, true)
@@ -232,6 +227,8 @@ export class VoiceChat {
         this.remoteGraphs.clear()
 
         this.localStream?.getTracks().forEach(t => t.stop())
+        this._meterTrack?.stop()
+        this._meterTrack  = null
         this.localStream  = null
         this.analyser     = null
         this.analyserData = null
@@ -308,6 +305,7 @@ export class VoiceChat {
                 this._closePeer(fromId, false)
                 const fresh = this._connectPeer(fromId, false)
                 await fresh.setRemoteDescription(description)
+                this._takeOfferSlot(fromId, fresh)
                 const answer = await fresh.createAnswer()
                 await fresh.setLocalDescription(answer)
                 this.socket.emit('voiceAnswer', { targetId: fromId, description: fresh.localDescription })
@@ -315,6 +313,7 @@ export class VoiceChat {
                 return
             }
             await pc.setRemoteDescription(description)
+            this._takeOfferSlot(fromId, pc)
             const answer = await pc.createAnswer()
             await pc.setLocalDescription(answer)
             this.socket.emit('voiceAnswer', { targetId: fromId, description: pc.localDescription })
@@ -347,9 +346,11 @@ export class VoiceChat {
             for (const track of this.localStream.getTracks()) {
                 pc.addTrack(track, this.localStream)
             }
-        } else {
-            // No mic — listen only
-            pc.addTransceiver('audio', { direction: 'recvonly' })
+        } else if (initiate) {
+            // No mic yet: the offering side adds a send-and-receive slot; the answering side takes the
+            // offer's own slot (_takeOfferSlot). _openMic fills either one at the first press of talk.
+            this._micSlots ??= new Map()
+            this._micSlots.set(peerId, { pc, tx: pc.addTransceiver('audio', { direction: 'sendrecv' }) })
         }
 
         pc.onicecandidate = ({ candidate }) => {
@@ -439,17 +440,63 @@ export class VoiceChat {
         }
     }
 
+    /** Answering side: the audio transceiver the offer created becomes this peer's mic slot. */
+    _takeOfferSlot(peerId, pc) {
+        if (this.localStream?.getAudioTracks().length) return   // the mic is already on this connection
+        const tx = pc.getTransceivers().find(t => t.receiver?.track?.kind === 'audio' && !t.stopped)
+        if (!tx) return
+        tx.direction = 'sendrecv'
+        this._micSlots ??= new Map()
+        this._micSlots.set(peerId, { pc, tx })
+    }
+
+    /**
+     * Ask for the microphone (only from a talk press) and attach it to every peer's audio slot.
+     * replaceTrack needs no new offer: the slots were negotiated at the start as send-and-receive.
+     */
+    async _openMic() {
+        if (this.localStream || this._micOpening) return !!this.localStream
+        this._micOpening = true
+        try {
+            this.localStream = await navigator.mediaDevices.getUserMedia({
+                audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+                video: false,
+            })
+        } catch (err) {
+            console.warn('[Voice] Microphone unavailable:', err.message)
+            this._micOpening = false
+            return false
+        }
+        const track = this.localStream.getAudioTracks()[0]
+        if (track) track.enabled = !!this._pttHeld   // only while V is held
+        this._setupMicAnalyser()
+        for (const [peerId, slot] of this._micSlots ?? []) {
+            if (this.peerConnections.get(peerId) !== slot.pc) continue
+            try { await slot.tx.sender.replaceTrack(track) } catch (err) { console.warn('[Voice] attach failed:', err.message) }
+        }
+        this._micOpening = false
+        return true
+    }
+
     // ── PRIVATE — AUDIO GRAPHS ───────────────────────────────────────────────────
 
     _setupMicAnalyser() {
         const ctx = this._getAudioContext()
         if (!ctx || !this.localStream) return
         if (ctx.state === 'suspended') ctx.resume()
+        // The meter reads a CLONE of the mic track. The send track is disabled when V is
+        // not held (no voice leaves the device); a disabled track reads as silence, so the
+        // clone keeps the local level measured for fear at all times.
+        const track = this.localStream.getAudioTracks()[0]
+        this._meterTrack = track ? track.clone() : null
+        if (this._meterTrack) this._meterTrack.enabled = true
+        const meterSource = this._meterTrack ? new MediaStream([this._meterTrack]) : this.localStream
+        const meter = ctx.createMediaStreamSource(meterSource)
         const source = ctx.createMediaStreamSource(this.localStream)
         this.analyser = ctx.createAnalyser()
         this.analyser.fftSize = 512
         this.analyserData = new Uint8Array(this.analyser.fftSize)
-        source.connect(this.analyser)
+        meter.connect(this.analyser)
         this._setupRelayCapture(ctx, source)
     }
 
@@ -464,7 +511,7 @@ export class VoiceChat {
             if (!this._relaySend || !this.isTransmitting()) return
             const input = e.inputBuffer.getChannelData(0)
             const pcm = this._downsampleToInt16(input, ctx.sampleRate, RELAY_RATE)
-            if (pcm) this.socket.volatile.emit('voiceData', pcm.buffer)
+            if (pcm) this.socket.volatile.emit('voiceData', pcm.buffer, this._relayTo)
         }
         source.connect(proc)
         // A ScriptProcessor only fires when connected to the destination — mute it
@@ -517,8 +564,10 @@ export class VoiceChat {
         const src = ctx.createBufferSource()
         src.buffer = buf
         src.connect(graph.panner)
-        // Schedule chunks back-to-back for gapless playback
+        // Schedule chunks back-to-back for gapless playback. When the queue is too far behind, skip this
+        // chunk: a short gap is better than hearing someone seconds late.
         const nextAt = Math.max(ctx.currentTime + 0.02, this._relayRx.get(peerId) ?? 0)
+        if (nextAt - ctx.currentTime > RELAY_MAX_LAG) return
         src.start(nextAt)
         this._relayRx.set(peerId, nextAt + buf.duration)
     }
@@ -528,7 +577,7 @@ export class VoiceChat {
     _updateTransportHealth() {
         if (!this.role || !this.peerRoles.size) return
         const now = Date.now()
-        let needRelay = false
+        const relayTo = []
 
         for (const peerId of this.peerRoles.keys()) {
             const pc = this.peerConnections.get(peerId)
@@ -538,8 +587,10 @@ export class VoiceChat {
             }
             this._webrtcLive.delete(peerId)
             const since = this._pcCreatedAt.get(peerId) ?? this._startedAt
-            if (now - since > RELAY_GRACE_MS) needRelay = true
+            if (now - since > RELAY_GRACE_MS) relayTo.push(peerId)
         }
+        this._relayTo = relayTo
+        const needRelay = relayTo.length > 0
 
         if (needRelay !== this._relaySend) {
             this._relaySend = needRelay
@@ -778,6 +829,7 @@ export class VoiceChat {
     /** Press/release PTT. While held, always transmits regardless of VAD mode. */
     pttHeld(held) {
         this._pttHeld = !!held
+        if (held && !this.localStream && this._micAttempted) this._openMic()   // first press: ask for the mic
         // Immediately enable/disable track — don't wait for the 80-180ms update tick
         if (this._pushToTalk) this._setMicTransmitting(held)
     }

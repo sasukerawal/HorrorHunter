@@ -1,0 +1,113 @@
+{
+  "id": "lab",
+  "name": "The Lab",
+  "wallHeight": 4,
+  "rooms": [
+    {"id":"specimen-store","name":"Specimen Store","x":-11,"z":-16,"w":12,"d":8},
+    {"id":"observation","name":"Observation","x":5,"z":-16,"w":20,"d":8},
+    {"id":"north-ring","name":"North Ring","x":-1,"z":-9,"w":32,"d":6},
+    {"id":"cardiac-lab","name":"Cardiac Lab","x":-21,"z":-6,"w":8,"d":12},
+    {"id":"west-ring","name":"West Ring","x":-13,"z":0,"w":8,"d":12},
+    {"id":"heart-chamber","name":"Heart Chamber","x":-1,"z":0,"w":16,"d":12,"glass":true},
+    {"id":"east-ring","name":"East Ring","x":11,"z":0,"w":8,"d":12},
+    {"id":"cryo-room","name":"Cryo Room","x":20,"z":-8,"w":10,"d":16},
+    {"id":"service-lift","name":"Service Lift","x":-21,"z":6,"w":8,"d":12},
+    {"id":"server-room","name":"Server Room","x":20,"z":8,"w":10,"d":16},
+    {"id":"south-ring","name":"South Ring","x":-1,"z":9,"w":32,"d":6},
+    {"id":"holding-cells","name":"Holding Cells","x":-9,"z":16,"w":16,"d":8},
+    {"id":"decontamination","name":"Decontamination","x":7,"z":16,"w":16,"d":8}
+  ],
+  "doors": [
+    {"a":"specimen-store","b":"north-ring","x":-11,"z":-12,"axis":"x","width":2.4},
+    {"a":"observation","b":"north-ring","x":5,"z":-12,"axis":"x","width":2.4},
+    {"a":"specimen-store","b":"observation","x":-5,"z":-16,"axis":"z","width":2.4},
+    {"a":"north-ring","b":"west-ring","x":-13,"z":-6,"axis":"x","width":2.4},
+    {"a":"north-ring","b":"east-ring","x":11,"z":-6,"axis":"x","width":2.4},
+    {"a":"south-ring","b":"west-ring","x":-13,"z":6,"axis":"x","width":2.4},
+    {"a":"south-ring","b":"east-ring","x":11,"z":6,"axis":"x","width":2.4},
+    {"a":"heart-chamber","b":"north-ring","x":-1,"z":-6,"axis":"x","width":2.4},
+    {"a":"heart-chamber","b":"south-ring","x":-1,"z":6,"axis":"x","width":2.4},
+    {"a":"cryo-room","b":"north-ring","x":15,"z":-9,"axis":"z","width":2.4},
+    {"a":"cryo-room","b":"server-room","x":20,"z":0,"axis":"x","width":2.4},
+    {"a":"observation","b":"cryo-room","x":15,"z":-14,"axis":"z","width":2.4},
+    {"a":"decontamination","b":"server-room","x":15,"z":14,"axis":"z","width":2.4},
+    {"a":"server-room","b":"south-ring","x":15,"z":9,"axis":"z","width":2.4},
+    {"a":"holding-cells","b":"south-ring","x":-9,"z":12,"axis":"x","width":2.4},
+    {"a":"holding-cells","b":"decontamination","x":-1,"z":16,"axis":"z","width":2.4},
+    {"a":"decontamination","b":"south-ring","x":7,"z":12,"axis":"x","width":2.4},
+    {"a":"cardiac-lab","b":"north-ring","x":-17,"z":-9,"axis":"z","width":2.4},
+    {"a":"cardiac-lab","b":"service-lift","x":-21,"z":0,"axis":"x","width":2.4},
+    {"a":"service-lift","b":"south-ring","x":-17,"z":9,"axis":"z","width":2.4}
+  ],
+  "vents": [
+    {"a":"cardiac-lab","b":"west-ring","x":-17,"z":-3,"axis":"z","width":1.2},
+    {"a":"heart-chamber","b":"west-ring","x":-9,"z":0,"axis":"z","width":1.2},
+    {"a":"heart-chamber","b":"east-ring","x":7,"z":0,"axis":"z","width":1.2}
+  ],
+  "exits": ["service-lift","decontamination","observation"],
+  "spawns": [
+    {"role":"hunter","room":"specimen-store","x":-15.66,"z":-15.1},
+    {"role":"prey","room":"west-ring","x":-14.2,"z":-3.09},
+    {"role":"prey","room":"east-ring","x":14.08,"z":3.52},
+    {"role":"prey","room":"heart-chamber","x":2.57,"z":-4.8},
+    {"role":"prey","room":"server-room","x":18.87,"z":8.13},
+    {"role":"prey","room":"holding-cells","x":-5.08,"z":18.69},
+    {"role":"prey","room":"holding-cells","x":-6.84,"z":18.12},
+    {"role":"prey","room":"server-room","x":17.51,"z":5.2}
+  ],
+  "lockers": [
+    {"room":"west-ring","x":-16.7,"z":2.76,"ry":-1.57},
+    {"room":"specimen-store","x":-9.4,"z":-19.7,"ry":3.14},
+    {"room":"observation","x":14.7,"z":-17.53,"ry":1.57},
+    {"room":"server-room","x":22.04,"z":15.7,"ry":0},
+    {"room":"server-room","x":15.3,"z":5.15,"ry":-1.57},
+    {"room":"north-ring","x":-9.01,"z":-6.3,"ry":0},
+    {"room":"cardiac-lab","x":-24.7,"z":-0.66,"ry":-1.57},
+    {"room":"specimen-store","x":-16.7,"z":-16.06,"ry":-1.57}
+  ],
+  "monitors": [
+    {"room":"east-ring","x":14.2,"z":4.5},
+    {"room":"west-ring","x":-16.2,"z":4.5},
+    {"room":"heart-chamber","x":-8.2,"z":-4.5}
+  ],
+  "cover": [
+    {"room":"specimen-store","x":-11.65,"z":-15.15,"kind":"crate","along":"x"},
+    {"room":"observation","x":8.6,"z":-16.4,"kind":"benchSink","along":"x"},
+    {"room":"north-ring","x":8.35,"z":-10.9,"kind":"barrel","along":"x"},
+    {"room":"cardiac-lab","x":-23.4,"z":-4.9,"kind":"benchSink","along":"x"},
+    {"room":"west-ring","x":-14.4,"z":1.1,"kind":"specimenJars","along":"x"},
+    {"room":"heart-chamber","x":-3.9,"z":-0.4,"kind":"specimenJars","along":"x"},
+    {"room":"heart-chamber","x":2.1,"z":-0.4,"kind":"specimenJars","along":"x"},
+    {"room":"heart-chamber","x":-3.15,"z":-3.15,"kind":"specimenJars","along":"x"},
+    {"room":"east-ring","x":8.1,"z":2.35,"kind":"crate","along":"x"},
+    {"room":"cryo-room","x":16.1,"z":-6.65,"kind":"crate","along":"x"},
+    {"room":"service-lift","x":-23.65,"z":8.85,"kind":"crate","along":"x"},
+    {"room":"server-room","x":16.1,"z":11.35,"kind":"barrel","along":"x"},
+    {"room":"south-ring","x":-5.9,"z":8.6,"kind":"benchSink","along":"x"},
+    {"room":"holding-cells","x":-7.4,"z":14.1,"kind":"barrel","along":"x"},
+    {"room":"decontamination","x":4.1,"z":14.85,"kind":"gurney","along":"x"}
+  ],
+  "pickups": [
+    {"room":"south-ring","x":-2.84,"z":8.6},
+    {"room":"south-ring","x":2.73,"z":9.42},
+    {"room":"server-room","x":21.81,"z":9.45},
+    {"room":"cryo-room","x":17.57,"z":-4.44},
+    {"room":"observation","x":-1.67,"z":-13.12},
+    {"room":"north-ring","x":-2.83,"z":-11.1}
+  ],
+  "landmarks": [
+    {"room":"specimen-store","x":-11,"z":-16,"type":"specimen-jars"},
+    {"room":"observation","x":5,"z":-16,"type":"observation-glass"},
+    {"room":"north-ring","x":-1,"z":-9,"type":"fan-bank"},
+    {"room":"cardiac-lab","x":-21,"z":-6,"type":"heart-rig"},
+    {"room":"west-ring","x":-13,"z":0,"type":"cable-spools"},
+    {"room":"heart-chamber","x":-1,"z":0,"type":"heart-tank"},
+    {"room":"east-ring","x":11,"z":0,"type":"coolant-pipes"},
+    {"room":"cryo-room","x":20,"z":-8,"type":"cryo-tubes"},
+    {"room":"service-lift","x":-21,"z":6,"type":"lift-cage"},
+    {"room":"server-room","x":20,"z":8,"type":"server-racks"},
+    {"room":"south-ring","x":-1,"z":9,"type":"spill-barrels"},
+    {"room":"holding-cells","x":-9,"z":16,"type":"cell-bars"},
+    {"room":"decontamination","x":7,"z":16,"type":"shower-arch"}
+  ]
+}

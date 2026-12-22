@@ -1,6 +1,18 @@
 // src/hud.js — HUD (timer, fear pulse-wave, crosshair, BPM debug)
 // Inspired by 3d-force-graph data-binding pattern: canvas redraws on each data update
 
+/**
+ * Screen angle from the view centre to dirVec, in radians, clockwise positive
+ * (CSS rotate convention). yaw is the camera's Y rotation: forward is (-sin, -cos)
+ * on the xz plane and screen right is (cos, -sin). Projecting onto both axes
+ * keeps left and right correct.
+ */
+export function extractionArrowAngle(dirVec, yaw) {
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw)
+    const rx = Math.cos(yaw),  rz = -Math.sin(yaw)
+    return Math.atan2(dirVec.x * rx + dirVec.z * rz, dirVec.x * fx + dirVec.z * fz)
+}
+
 export class HUD {
     constructor() {
         this.timerEl = document.getElementById('hud-timer')
@@ -15,7 +27,8 @@ export class HUD {
         // New panels (added in index.html)
         this.vignetteEl     = document.getElementById('vignette')
         this.jumpscareEl    = document.getElementById('jumpscare-overlay')
-        this.jumpscareImg   = document.getElementById('jumpscare-image')
+        // decoded ahead, so the first scare is not a black screen
+        this.jumpscareEl?.querySelectorAll('img').forEach(im => im.decode?.().catch(() => {}))
         this.voicePulseEl   = document.getElementById('voice-panic-pulse')
         this.staminaFillEl  = document.getElementById('stamina-fill')
         this.staminaWrapEl  = document.getElementById('stamina-wrap')
@@ -28,6 +41,13 @@ export class HUD {
         this.hpEl           = document.getElementById('hud-hp')
         this.micIndicatorEl  = document.getElementById('mic-indicator')
         this.fearSourceEl    = document.getElementById('fear-source')
+        this.loadingEl       = document.getElementById('loading-bar')
+        this.loadFillEl      = document.getElementById('load-fill')
+        this.loadPctEl       = document.getElementById('loading-pct')
+        this.dashBtnEl       = document.getElementById('btn-mobile-dash')
+        this.decoyBtnEl      = document.getElementById('touch-decoy')
+        this.decoyLeftEl     = document.getElementById('decoy-left')
+        this.jumpBtnEl       = document.getElementById('m-jump')
 
         this.totalTime = 180 // 3 minutes
         this.timeLeft = this.totalTime
@@ -48,7 +68,35 @@ export class HUD {
         this._lastCrosshairBloom = null
         this._lastFearSource     = null
 
+        this._voicePulseLast = -Infinity
+        this._hitFlashLast = -Infinity
+        this._hitFlashTimer = null
+        this._jumpscareTimer = null
+        this._voicePulseTimer = null
+
         this._setupDebugSlider()
+        this._bindDashButton()
+    }
+
+    /** Keyboard wording on PC; touch wording once the controls set body.touch-ui */
+    _hint(kb, touch) {
+        return document.body.classList.contains('touch-ui') ? touch : kb
+    }
+
+    /**
+     * Mobile dash: the button presses Shift, which player.js already reads as dash.
+     * Dispatching the key event avoids touching main.js.
+     */
+    _bindDashButton() {
+        const btn = this.dashBtnEl
+        if (!btn) return
+        const press = (type) => (e) => {
+            e.preventDefault()
+            document.dispatchEvent(new KeyboardEvent(type, { code: 'ShiftLeft', key: 'Shift', bubbles: true }))
+        }
+        btn.addEventListener('touchstart', press('keydown'), { passive: false })
+        btn.addEventListener('touchend', press('keyup'), { passive: false })
+        btn.addEventListener('touchcancel', press('keyup'), { passive: false })
     }
 
     _setupDebugSlider() {
@@ -71,9 +119,26 @@ export class HUD {
         // Phase + stamina bars are Prey-only
         if (this.staminaWrapEl) this.staminaWrapEl.classList.toggle('hidden', role !== 'prey')
         if (this.phaseWrapEl)   this.phaseWrapEl.classList.toggle('hidden',   role !== 'prey')
+        // only the hunter has a flashlight (F / the touch button); the prey has no flashlight box
+        if (this.flashlightEl) this.flashlightEl.classList.toggle('hidden', role !== 'hunter')
         // HP display is Prey-only
         if (this.hpEl) this.hpEl.classList.toggle('hidden', role !== 'prey')
+        // Dash is Prey-only (player.js: role === 'prey' for Shift)
+        if (this.dashBtnEl) this.dashBtnEl.classList.toggle('hidden', role !== 'prey')
+        if (this.decoyBtnEl) this.decoyBtnEl.classList.toggle('hidden', role !== 'prey')
         if (role === 'prey') this.setHP(3, 3)
+    }
+
+    /** Loading bar over everything. percent 0..100. */
+    showLoading(percent = 0) {
+        const pct = Math.max(0, Math.min(100, Math.round(percent)))
+        if (this.loadingEl) this.loadingEl.style.display = 'flex'
+        if (this.loadFillEl) this.loadFillEl.style.width = `${pct}%`
+        if (this.loadPctEl) this.loadPctEl.textContent = `${pct}%`
+    }
+
+    hideLoading() {
+        if (this.loadingEl) this.loadingEl.style.display = 'none'
     }
 
     setHP(hp, maxHp = 3) {
@@ -101,6 +166,14 @@ export class HUD {
         this.crosshair.style.opacity   = String(Math.max(0.5, 1 - bloom * 1.5))
     }
 
+    /** The server confirmed a hit: the crosshair turns into a red cross for a moment */
+    hitMarker() {
+        if (!this.crosshair) return
+        this.crosshair.classList.add('hit')
+        clearTimeout(this._hitMarkerT)
+        this._hitMarkerT = setTimeout(() => this.crosshair.classList.remove('hit'), 260)
+    }
+
     /** Vignette darkens the screen borders as Prey fear rises */
     setVignetteFear(fear) {
         if (!this.vignetteEl) return
@@ -123,9 +196,10 @@ export class HUD {
         if (key === this._lastVignetteKey) return
         this._lastVignetteKey = key
 
-        const clear = 42 - amount * 24
-        const opacity = 0.50 + amount * 0.43
-        const blood = amount * 0.34
+        // Fear closes in from the edges; the middle of the picture stays clear enough to run
+        const clear = 42 - amount * 12
+        const opacity = 0.50 + amount * 0.32
+        const blood = amount * 0.2
 
         this.vignetteEl.style.setProperty('--vignette-clear-radius', `${clear.toFixed(1)}%`)
         this.vignetteEl.style.setProperty('--vignette-opacity', opacity.toFixed(2))
@@ -133,13 +207,15 @@ export class HUD {
         this.vignetteEl.classList.toggle('high', amount > 0.65)
     }
 
+    /**
+     * The creature lunges and its mouth tears open (three pictures, CSS scareLunge). No shake and no
+     * strobe: flashing stays under 3 per second. Reduced-motion users get a short fade (CSS).
+     */
     showJumpscare(duration = 2000, imageIndex = 0) {
         if (!this.jumpscareEl) return
-        if (this.jumpscareImg) {
-            const src = imageIndex % 2 === 0 ? '/models/scary%20face%201.jpg' : '/models/scary%20face%202.jpg'
-            this.jumpscareImg.src = src
-        }
-        this.jumpscareEl.classList.remove('hidden')
+        this.jumpscareEl.style.setProperty('--scare-flip', imageIndex % 2 ? -1 : 1)   // half of the scares are mirrored
+        this.jumpscareEl.classList.remove('hidden', 'active')
+        void this.jumpscareEl.offsetWidth   // restart the push-in if already playing
         this.jumpscareEl.classList.add('active')
         window.clearTimeout(this._jumpscareTimer)
         this._jumpscareTimer = window.setTimeout(() => {
@@ -168,8 +244,33 @@ export class HUD {
         this.micIndicatorEl.classList.toggle('active', !!on)
     }
 
+    /**
+     * Hit flash on the Prey's screen. Rate-limited: at most one flash per 350 ms, so the
+     * screen never flashes more than about 2.8 times a second, even when hits land close
+     * together. Reduced motion gets a gentler, slower tint.
+     */
+    hitFlash() {
+        const el = document.getElementById('hit-flash')
+        if (!el) return
+        const now = performance.now()
+        if (now - this._hitFlashLast < 350) return
+        this._hitFlashLast = now
+        const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        el.style.transition = calm ? 'opacity 0.5s ease-out' : 'opacity 0.12s ease-out'
+        el.style.opacity = calm ? '0.25' : '0.45'
+        clearTimeout(this._hitFlashTimer)
+        this._hitFlashTimer = setTimeout(() => {
+            el.style.transition = calm ? 'opacity 0.5s ease-in' : 'opacity 0.3s ease-in'
+            el.style.opacity = '0'
+        }, calm ? 300 : 200)
+    }
+
     showVoicePanicPulse(duration = 350) {
         if (!this.voicePulseEl) return
+        // At most one pulse per 1.2 s: each pulse is two full-screen changes
+        const now = performance.now()
+        if (now - this._voicePulseLast < 1200) return
+        this._voicePulseLast = now
         this.voicePulseEl.classList.add('active')
         window.clearTimeout(this._voicePulseTimer)
         this._voicePulseTimer = window.setTimeout(() => {
@@ -177,6 +278,15 @@ export class HUD {
         }, duration)
     }
 
+    // decoys left (prey touch button count)
+    setDecoysLeft(n) { if (this.decoyLeftEl) this.decoyLeftEl.textContent = String(Math.max(0, n)) }
+    // in a locker the jump button becomes BREATH (hold to breathe quietly); small label so it fits the round button
+    setLockerBreath(on) {
+        if (!this.jumpBtnEl) return
+        this.jumpBtnEl.classList.toggle('breath', !!on)
+        this.jumpBtnEl.textContent = on ? 'BREATH' : '▲'
+        this.jumpBtnEl.setAttribute('aria-label', on ? 'Hold breath' : 'Jump')
+    }
     setFlashlightStatus(on) {
         if (!this.flashlightEl || on === this._lastFlashState) return
         this._lastFlashState = on
@@ -205,12 +315,12 @@ export class HUD {
             this.phaseWrapEl.classList.add('locked')
         } else if (!hasFear) {
             this.phaseFillEl.style.width = '100%'
-            this.phaseLabelEl.textContent = 'PHASE — NEED FEAR > 50%'
+            this.phaseLabelEl.textContent = this._hint('PHASE [Q]', 'PHASE · TAP ⚡')
             this.phaseWrapEl.classList.remove('active')
             this.phaseWrapEl.classList.add('locked')
         } else {
             this.phaseFillEl.style.width = '100%'
-            this.phaseLabelEl.textContent = 'PHASE READY [Q]'
+            this.phaseLabelEl.textContent = this._hint('PHASE READY [Q]', 'PHASE READY · TAP ⚡')
             this.phaseWrapEl.classList.remove('active', 'locked')
         }
     }
@@ -223,13 +333,7 @@ export class HUD {
             return
         }
         this.extractArrowEl.classList.remove('hidden')
-        // World-space angle to extraction (atan2(x, z) gives angle from +Z)
-        const worldAngle = Math.atan2(dirVec.x, dirVec.z)
-        // Subtract camera yaw to get relative direction (camera looks down -Z when yaw=0)
-        let rel = worldAngle - cameraYaw + Math.PI
-        // Wrap to [-PI, PI]
-        while (rel >  Math.PI) rel -= Math.PI * 2
-        while (rel < -Math.PI) rel += Math.PI * 2
+        const rel = extractionArrowAngle(dirVec, cameraYaw)
         this.extractArrowEl.style.transform = `translate(-50%, -50%) rotate(${rel}rad)`
     }
 
@@ -237,7 +341,9 @@ export class HUD {
         if (!this.hideHintEl) return
         if (!visible && !isHiding) { this.hideHintEl.classList.remove('visible'); return }
         this.hideHintEl.classList.add('visible')
-        this.hideHintEl.textContent = isHiding ? '[E] EXIT LOCKER' : '[E] HIDE IN LOCKER'
+        this.hideHintEl.textContent = isHiding
+            ? this._hint('[E] EXIT LOCKER', 'TAP E · EXIT LOCKER')
+            : this._hint('[E] HIDE IN LOCKER', 'TAP E · HIDE IN LOCKER')
     }
 
     getManualBPM() {
@@ -342,12 +448,18 @@ export class HUD {
         this.timerEl?.classList.add('timer-panic')
     }
 
-    showGameOver(winner, stats = null) {
+    showGameOver(winner, stats = null, reason = null) {
         const overlay = document.getElementById('gameover-overlay')
         const msg = document.getElementById('gameover-msg')
         if (overlay) overlay.classList.remove('hidden')
+        const LINES = {
+            escaped: '👻 PREY ESCAPED — PREY WINS',
+            preysDown: '🔦 ALL PREY CAUGHT — HUNTER WINS',
+            hunterLeft: 'HUNTER LEFT — PREY WIN',
+            deadline: 'TIME RAN OUT — HUNTER WINS',
+        }
         if (msg) {
-            msg.textContent = winner === 'hunter' ? '🔦 HUNTER WINS — PREY CAUGHT' : '👻 PREY ESCAPED — PREY WINS'
+            msg.textContent = LINES[reason] ?? (winner === 'hunter' ? '🔦 HUNTER WINS' : '👻 PREY WINS')
             msg.style.color = winner === 'hunter' ? '#ff3333' : '#33ccff'
         }
         const statsEl = document.getElementById('gameover-stats')

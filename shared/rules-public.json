@@ -1,0 +1,7 @@
+{
+  "exit": { "openAfterMs": 180000, "openCalmedCount": 2 },
+  "decoy": { "count": 2, "rangeM": 10, "heardMs": 4000 },
+  "net": { "rangeM": 30, "cooldownMs": 600 },
+  "pulse": { "rangeM": 15, "fearMin": 0.7 },
+  "floor": { "loudRangeM": 12 }
+}

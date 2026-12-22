@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Map dev viewer</title>
+<style>
+    html.clean #panel, html.clean #help, html.clean #stats { display: none; }
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font: 13px/1.4 monospace; color: #cfd8dc; }
+    canvas { display: block; }
+    #panel { position: fixed; top: 8px; left: 8px; background: rgba(0,0,0,0.72); padding: 8px 10px; border: 1px solid #334; border-radius: 4px; width: 250px; }
+    #panel label { display: block; margin: 4px 0; }
+    #panel select, #panel button { font: inherit; background: #111; color: #cfd8dc; border: 1px solid #456; padding: 2px 4px; }
+    #stats { position: fixed; bottom: 8px; left: 8px; background: rgba(0,0,0,0.72); padding: 6px 10px; border-radius: 4px; white-space: pre; }
+    #help { position: fixed; top: 8px; right: 8px; background: rgba(0,0,0,0.72); padding: 6px 10px; border-radius: 4px; white-space: pre; color: #8a9aa3; }
+</style>
+</head>
+<body>
+<div id="panel">
+    <label>Map
+        <select id="map">
+            <option value="hospital">The Hospital</option>
+            <option value="lab">The Lab</option>
+            <option value="overgrown">The Overgrown Wing</option>
+        </select>
+    </label>
+    <label>Quality
+        <select id="quality">
+            <option value="high">high</option>
+            <option value="low">low</option>
+        </select>
+    </label>
+    <label><input type="checkbox" id="collision"> show collision boxes</label>
+    <label><input type="checkbox" id="occlusion" checked> room occlusion (engine rule)</label>
+    <label><input type="checkbox" id="top"> top-down view (T)</label>
+    <label><input type="checkbox" id="hunter"> move as hunter (P)</label>
+    <div><button id="reload">reload map</button></div>
+</div>
+<div id="help">WASD move · mouse look (click to lock) · T top-down · P role · C collision · O occlusion · Q quality</div>
+<div id="stats">loading…</div>
+<script type="module" src="./maps.js"></script>
+</body>
+</html>

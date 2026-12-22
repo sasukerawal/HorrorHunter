@@ -1,0 +1,8 @@
+{
+  "loudness": { "carpet": "quiet", "soil": "quiet", "grate": "loud", "water": "loud", "glass": "loud" },
+  "rooms": {
+    "hospital": { "chapel": "carpet", "waiting-room": "carpet", "boiler-room": "grate", "laundry": "water", "ambulance-bay": "glass" },
+    "lab": { "observation": "carpet", "specimen-store": "carpet", "service-lift": "grate", "server-room": "grate", "decontamination": "water", "cryo-room": "glass" },
+    "overgrown": { "records": "carpet", "greenhouse": "soil", "generator": "grate", "flooded-baths": "water", "kitchen": "glass" }
+  }
+}

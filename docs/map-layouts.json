@@ -1,0 +1,20 @@
+{
+  "note": "Draft layouts in metres: room = [x, z, width, depth]. Doors, vents and exits use room names.",
+  "maps": [
+    {"name": "The Hospital", "color": "#7fb7c9",
+     "rooms": {"Ambulance Bay":[0,0,14,10],"Triage":[14,0,10,10],"Operating Theatre":[24,0,14,10],"X-Ray":[38,0,10,10],"West Corridor":[0,10,24,4],"East Corridor":[24,10,24,4],"Reception":[0,14,14,12],"Waiting Room":[14,14,10,12],"ICU Ward":[24,14,14,12],"Pharmacy":[38,14,10,12],"Chapel":[0,26,14,10],"Laundry":[14,26,10,10],"Morgue":[24,26,14,10],"Boiler Room":[38,26,10,10]},
+     "doors": [["Ambulance Bay","Triage"],["Ambulance Bay","West Corridor"],["Triage","Operating Theatre"],["Operating Theatre","East Corridor"],["Operating Theatre","X-Ray"],["X-Ray","East Corridor"],["West Corridor","East Corridor"],["West Corridor","Reception"],["West Corridor","Waiting Room"],["Reception","Chapel"],["Waiting Room","ICU Ward"],["East Corridor","ICU Ward"],["East Corridor","Pharmacy"],["Pharmacy","Boiler Room"],["ICU Ward","Morgue"],["Chapel","Laundry"],["Laundry","Morgue"],["Morgue","Boiler Room"]],
+     "vents": [["Triage","West Corridor"],["Waiting Room","Laundry"],["ICU Ward","Pharmacy"]],
+     "exits": ["Ambulance Bay","Boiler Room","Chapel"]},
+    {"name": "The Lab", "color": "#8fd3a8",
+     "rooms": {"Specimen Store":[8,0,12,8],"Observation":[20,0,20,8],"North Ring":[8,8,32,6],"Cardiac Lab":[0,8,8,12],"West Ring":[8,14,8,12],"Heart Chamber":[16,14,16,12],"East Ring":[32,14,8,12],"Cryo Room":[40,4,10,16],"Service Lift":[0,20,8,12],"Server Room":[40,20,10,16],"South Ring":[8,26,32,6],"Holding Cells":[8,32,16,8],"Decontamination":[24,32,16,8]},
+     "doors": [["Specimen Store","North Ring"],["Observation","North Ring"],["Specimen Store","Observation"],["North Ring","West Ring"],["North Ring","East Ring"],["South Ring","West Ring"],["South Ring","East Ring"],["Heart Chamber","North Ring"],["Heart Chamber","South Ring"],["Cryo Room","North Ring"],["Cryo Room","Server Room"],["Observation","Cryo Room"],["Decontamination","Server Room"],["Server Room","South Ring"],["Holding Cells","South Ring"],["Holding Cells","Decontamination"],["Decontamination","South Ring"],["Cardiac Lab","North Ring"],["Cardiac Lab","Service Lift"],["Service Lift","South Ring"]],
+     "vents": [["Cardiac Lab","West Ring"],["Heart Chamber","West Ring"],["Heart Chamber","East Ring"]],
+     "exits": ["Service Lift","Decontamination","Observation"]},
+    {"name": "The Overgrown Wing", "color": "#d98a8a",
+     "rooms": {"Quarantine Gate":[0,0,12,10],"Greenhouse":[12,0,18,12],"Dormitory":[30,0,14,10],"Flooded Baths":[0,10,12,14],"Root Tunnel":[12,12,8,12],"The Heart":[20,12,14,14],"Vein Passage":[34,10,10,14],"Kitchen":[0,24,14,10],"Records":[14,24,6,10],"Cellar":[20,26,14,10],"Generator":[34,24,10,12]},
+     "doors": [["Quarantine Gate","Greenhouse"],["Quarantine Gate","Flooded Baths"],["Greenhouse","Dormitory"],["Greenhouse","Root Tunnel"],["Greenhouse","The Heart"],["Dormitory","Vein Passage"],["Vein Passage","The Heart"],["Root Tunnel","The Heart"],["Root Tunnel","Flooded Baths"],["Root Tunnel","Records"],["Flooded Baths","Kitchen"],["Kitchen","Records"],["Records","Cellar"],["Cellar","The Heart"],["Cellar","Generator"],["Generator","Vein Passage"]],
+     "vents": [["Flooded Baths","Greenhouse"],["Root Tunnel","Kitchen"]],
+     "exits": ["Quarantine Gate","Kitchen","Generator"]}
+  ]
+}

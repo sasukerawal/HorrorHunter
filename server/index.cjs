@@ -1,258 +1,147 @@
-// server/index.cjs — Bio-Horror Socket.IO Server (CommonJS for Node.js)
-// Multi-player: 1 hunter + N prey, HP system, health pickups
+// server/index.cjs — HTTP and Socket.IO server. Lobbies and matches live in session.cjs (the rules
+// are in match.cjs). This file keeps the origin setup and the voice signalling relays.
 const express = require('express')
 const http = require('http')
 const { Server } = require('socket.io')
+const { attachSession } = require('./session.cjs')
 
 const app = express()
 const server = http.createServer(app)
+
+// Set ALLOWED_ORIGINS=https://your.site,https://other.site in production
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim().replace(/\/+$/, '').toLowerCase()).filter(Boolean)
+if (ALLOWED_ORIGINS.length === 0) {
+    console.warn('[WARN] ALLOWED_ORIGINS is not set: accepting connections from ANY origin')
+}
+
+// Browsers do not apply CORS to WebSockets, so the server checks the origin of every connection itself.
+// A request without an Origin is let through: a page on another site cannot leave it out, and programs
+// that are not browsers could send any value anyway.
+function originAllowed(req, done) {
+    const origin = req.headers.origin
+    done(null, ALLOWED_ORIGINS.length === 0 || origin === undefined || ALLOWED_ORIGINS.includes(origin.toLowerCase()))
+}
+
 const io = new Server(server, {
-    cors: { origin: '*', methods: ['GET', 'POST'] }
+    allowRequest: originAllowed,
+    cors: { origin: ALLOWED_ORIGINS.length > 0 ? ALLOWED_ORIGINS : '*', methods: ['GET', 'POST'] },
+    maxHttpBufferSize: 64 * 1024,
 })
 
-const lobbies = {}
+const MAX_VOICE_CHUNK = 8 * 1024
+const MAX_SDP = 32 * 1024
+const MAX_CANDIDATE = 2 * 1024
+const SDP_TYPES = ['offer', 'answer', 'pranswer', 'rollback']
 
-function genCode() {
-    return Math.random().toString(36).substring(2, 6).toUpperCase()
+// Per-socket token buckets for the voice events: refill per second and burst size
+const RATE_LIMITS = {
+    voiceData: { rate: 30, burst: 30 },
+    voiceIceCandidate: { rate: 50, burst: 150 },
+    default: { rate: 30, burst: 60 },
 }
+
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !Buffer.isBuffer(v)
+const isNum = (v, min = -Infinity, max = Infinity) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max
+const clamp = (v, min, max) => Math.min(max, Math.max(min, v))
+
+function takeToken(socket, event) {
+    const cfg = RATE_LIMITS[event] || RATE_LIMITS.default
+    const now = Date.now()
+    if (!socket.rateBuckets) socket.rateBuckets = {}
+    const b = socket.rateBuckets[event] || (socket.rateBuckets[event] = { tokens: cfg.burst, last: now })
+    b.tokens = Math.min(cfg.burst, b.tokens + ((now - b.last) / 1000) * cfg.rate)
+    b.last = now
+    if (b.tokens < 1) return false
+    b.tokens -= 1
+    return true
+}
+
+// Every voice event goes through here: rate limit, catch errors, never crash.
+function handle(socket, event, fn) {
+    socket.on(event, (...args) => {
+        try {
+            if (!takeToken(socket, event)) return
+            fn(args[0], args[1])
+        } catch (err) {
+            console.error(`[ERR] ${event} from ${socket.id}: ${err.message}`)
+        }
+    })
+}
+
+function pickDescription(d) {
+    if (!isObj(d) || !SDP_TYPES.includes(d.type) || typeof d.sdp !== 'string' || d.sdp.length > MAX_SDP) return null
+    return { type: d.type, sdp: d.sdp }
+}
+
+function pickCandidate(c) {
+    if (!isObj(c) || typeof c.candidate !== 'string' || c.candidate.length > MAX_CANDIDATE) return null
+    const out = { candidate: c.candidate }
+    if (typeof c.sdpMid === 'string' && c.sdpMid.length <= 64) out.sdpMid = c.sdpMid
+    if (Number.isInteger(c.sdpMLineIndex) && c.sdpMLineIndex >= 0 && c.sdpMLineIndex < 256) out.sdpMLineIndex = c.sdpMLineIndex
+    if (typeof c.usernameFragment === 'string' && c.usernameFragment.length <= 256) out.usernameFragment = c.usernameFragment
+    return out
+}
+
+// Voice ids are player ids (the same ids the match uses). The server finds the target's socket.
+function voiceRelay(socket, data, event, field, pick) {
+    const code = socket.data.lobbyCode
+    const pid = socket.data.pid
+    if (!code || !isObj(data) || typeof data.targetId !== 'string' || data.targetId === pid) return
+    if (!attached.voiceAllowed(code, pid, data.targetId)) return   // out players and living players do not hear each other
+    const sid = attached.socketIdOf(code, data.targetId)
+    if (!sid) return
+    const payload = pick(data[field])
+    if (!payload) return
+    io.to(sid).emit(event, { fromId: pid, [field]: payload })
+}
+
+// TRUST_PROXY=1 only behind a proxy (Render) that sets x-forwarded-for: otherwise any client could fake its address
+const attached = attachSession(io, { maxPlayers: 8, trustProxy: process.env.TRUST_PROXY === '1' })
 
 io.on('connection', (socket) => {
     console.log(`[+] Connected: ${socket.id}`)
 
-    // --- Lobby Management ---
-    socket.on('createLobby', () => {
-        if (socket.lobbyCode && lobbies[socket.lobbyCode]) {
-            socket.emit('lobbyCreated', socket.lobbyCode)
-            const lobby = lobbies[socket.lobbyCode]
-            io.to(socket.lobbyCode).emit('playerCount', { count: lobby.players.length, max: lobby.maxPlayers })
-            return
-        }
-
-        const code = genCode()
-        lobbies[code] = {
-            players: [{ id: socket.id, role: null, hp: 3 }],
-            host: socket.id,
-            state: 'waiting',
-            maxPlayers: 8,
-        }
-        socket.join(code)
-        socket.lobbyCode = code
-        socket.emit('lobbyCreated', code)
-        io.to(code).emit('playerCount', { count: 1, max: 8 })
-        console.log(`[LOBBY] Created ${code} by ${socket.id}`)
+    handle(socket, 'voiceOffer', (data) => {
+        voiceRelay(socket, data, 'voiceOffer', 'description', pickDescription)
     })
 
-    socket.on('joinLobby', (code) => {
-        code = String(code || '').trim().toUpperCase()
-        if (socket.lobbyCode && lobbies[socket.lobbyCode]) {
-            const currentLobby = lobbies[socket.lobbyCode]
-            if (socket.lobbyCode === code) {
-                socket.emit('lobbyJoined', code)
-                io.to(code).emit('playerCount', { count: currentLobby.players.length, max: currentLobby.maxPlayers })
-            } else {
-                socket.emit('lobbyError', 'Already in a room')
-            }
-            return
-        }
-
-        const lobby = lobbies[code]
-        if (!lobby) {
-            socket.emit('lobbyError', 'Room not found')
-            return
-        }
-        if (lobby.state !== 'waiting') {
-            socket.emit('lobbyError', 'Game already in progress')
-            return
-        }
-        if (lobby.players.length >= lobby.maxPlayers) {
-            socket.emit('lobbyError', 'Room is full')
-            return
-        }
-        if (lobby.players.some(p => p.id === socket.id)) {
-            socket.emit('lobbyJoined', code)
-            io.to(code).emit('playerCount', { count: lobby.players.length, max: lobby.maxPlayers })
-            return
-        }
-
-        lobby.players.push({ id: socket.id, role: null, hp: 3 })
-        socket.join(code)
-        socket.lobbyCode = code
-
-        socket.emit('lobbyJoined', code)
-        io.to(code).emit('playerCount', { count: lobby.players.length, max: lobby.maxPlayers })
-        console.log(`[LOBBY] ${socket.id} joined ${code} (${lobby.players.length} players)`)
+    handle(socket, 'voiceAnswer', (data) => {
+        voiceRelay(socket, data, 'voiceAnswer', 'description', pickDescription)
     })
 
-    // Host starts game when ready
-    socket.on('startGame', () => {
-        const code = socket.lobbyCode
-        const lobby = lobbies[code]
-        if (!lobby || lobby.host !== socket.id) return
-        if (lobby.players.length < 2) {
-            socket.emit('lobbyError', 'Need at least 2 players')
-            return
-        }
-
-        lobby.state = 'ingame'
-
-        // Randomize who is hunter — pick 1 random player
-        const hunterIdx = Math.floor(Math.random() * lobby.players.length)
-
-        lobby.players.forEach((p, i) => {
-            p.role = i === hunterIdx ? 'hunter' : 'prey'
-            p.hp = p.role === 'prey' ? 3 : Infinity
-        })
-
-        const hunterPlayer = lobby.players[hunterIdx]
-        const preyPlayers = lobby.players.filter(p => p.role === 'prey')
-
-        console.log(`[GAME] Role Assignment for ${code}:`)
-        console.log(`   - Hunter: ${hunterPlayer.id}`)
-        preyPlayers.forEach(p => console.log(`   - Prey: ${p.id}`))
-
-        // Send role to each player with full peer list
-        lobby.players.forEach(p => {
-            const peers = lobby.players
-                .filter(other => other.id !== p.id)
-                .map(other => ({ id: other.id, role: other.role }))
-            io.to(p.id).emit('yourRole', { role: p.role, peers })
-        })
-
-        io.to(code).emit('gameStart', {
-            hunter: hunterPlayer.id,
-            prey: preyPlayers.map(p => p.id)
-        })
-        console.log(`[LOBBY] ${code} started with ${lobby.players.length} players.`)
+    handle(socket, 'voiceIceCandidate', (data) => {
+        voiceRelay(socket, data, 'voiceIceCandidate', 'candidate', pickCandidate)
     })
 
-    // --- Gameplay Events ---
-    socket.on('playerMove', (data) => {
-        // Broadcast position/rotation to all other players in the room
-        socket.to(socket.lobbyCode).emit('peerMove', { id: socket.id, ...data })
-    })
-
-    socket.on('fearUpdate', (data) => {
-        // Broadcast prey fear level to all other players
-        socket.to(socket.lobbyCode).emit('peerFear', { id: socket.id, fear: data.fear, bpm: data.bpm })
-    })
-
-    socket.on('doorToggle', (data) => {
-        // Relay door state to every other client so the map stays in sync
-        socket.to(socket.lobbyCode).emit('doorToggle', data)
-    })
-
-    socket.on('voiceOffer', ({ targetId, description }) => {
-        if (!targetId || !description) return
-        io.to(targetId).emit('voiceOffer', { fromId: socket.id, description })
-    })
-
-    socket.on('voiceAnswer', ({ targetId, description }) => {
-        if (!targetId || !description) return
-        io.to(targetId).emit('voiceAnswer', { fromId: socket.id, description })
-    })
-
-    socket.on('voiceIceCandidate', ({ targetId, candidate }) => {
-        if (!targetId || !candidate) return
-        io.to(targetId).emit('voiceIceCandidate', { fromId: socket.id, candidate })
-    })
-
-    // PCM audio relay — fallback voice transport when peers' WebRTC can't
-    // connect (blocked UDP / symmetric NAT). ~32 KB/s per speaking player,
-    // only while their WebRTC path is down AND they are actually talking.
-    socket.on('voiceData', (chunk) => {
-        if (!socket.lobbyCode || !chunk) return
-        socket.volatile.to(socket.lobbyCode).emit('voiceData', { id: socket.id, chunk })
-    })
-
-    socket.on('voicePanic', ({ level, type = 'panic' }) => {
-        const code = socket.lobbyCode
-        const lobby = lobbies[code]
-        if (!lobby) return
-        const sender = lobby.players.find(p => p.id === socket.id)
-        if (!sender || sender.role !== 'prey') return
-        for (const player of lobby.players) {
-            if (player.role === 'hunter') io.to(player.id).emit('voicePanic', { fromId: socket.id, level, type })
+    // PCM audio relay — fallback voice transport when peers' WebRTC can't connect.
+    // Only while the sender is in a running match and is talking.
+    // `to` lists the players the sender has no direct connection to; only they get the sound.
+    handle(socket, 'voiceData', (chunk, to) => {
+        const code = socket.data.lobbyCode
+        const lobby = code ? attached.getLobby(code) : undefined
+        if (!lobby || lobby.state !== 'ingame' || !Buffer.isBuffer(chunk) || chunk.length === 0 || chunk.length > MAX_VOICE_CHUNK) return
+        if (!Array.isArray(to) || to.length > 16) return
+        for (const pid of new Set(to)) {
+            if (typeof pid !== 'string' || !attached.voiceAllowed(code, socket.data.pid, pid)) continue
+            const sid = pid !== socket.data.pid ? attached.socketIdOf(code, pid) : null
+            if (sid) io.to(sid).volatile.emit('voiceData', { id: socket.data.pid, chunk })
         }
     })
 
-    socket.on('netFired', (data) => {
-        // Hunter fires net gun — broadcast to all prey
-        socket.to(socket.lobbyCode).emit('netHit', { ...data, shooterId: socket.id })
+    // Only prey send panic cues, and only the hunter receives them
+    handle(socket, 'voicePanic', (data) => {
+        const code = socket.data.lobbyCode
+        const lobby = code ? attached.getLobby(code) : undefined
+        if (!lobby || lobby.state !== 'ingame' || !lobby.match || !isObj(data) || !isNum(data.level)) return
+        const me = lobby.match.players.get(socket.data.pid)
+        if (!me || me.role !== 'prey' || lobby.match.isOut(socket.data.pid)) return   // a player who is out does not speak to the hunter
+        const type = data.type === undefined ? 'panic' : data.type
+        if (type !== 'panic' && type !== 'breathing') return
+        const sid = attached.socketIdOf(code, lobby.match.hunterId)
+        if (sid) io.to(sid).emit('voicePanic', { fromId: socket.data.pid, level: clamp(data.level, 0, 1), type })
     })
 
-    // HP-based catch system
-    socket.on('netHitConfirm', ({ targetId }) => {
-        const code = socket.lobbyCode
-        const lobby = lobbies[code]
-        if (!lobby) return
-
-        const target = lobby.players.find(p => p.id === targetId)
-        if (!target || target.role !== 'prey') return
-
-        target.hp = Math.max(0, target.hp - 1)
-        io.to(code).emit('preyHP', { id: targetId, hp: target.hp })
-        console.log(`[GAME] ${targetId} hit! HP: ${target.hp}`)
-
-        if (target.hp <= 0) {
-            io.to(targetId).emit('preyCaught')
-            io.to(code).emit('playerEliminated', { id: targetId })
-
-            // Check if ALL prey caught
-            const alivePrey = lobby.players.filter(p => p.role === 'prey' && p.hp > 0)
-            if (alivePrey.length === 0) {
-                io.to(code).emit('gameOver', { winner: 'hunter' })
-                console.log(`[GAME] Hunter wins in ${code} — all prey caught!`)
-            }
-        }
-    })
-
-    socket.on('healthPickup', ({ pickupIndex }) => {
-        // Broadcast to all clients to remove the pickup
-        socket.to(socket.lobbyCode).emit('healthPickedUp', { id: socket.id, pickupIndex })
-    })
-
-    socket.on('caughtPrey', () => {
-        io.to(socket.lobbyCode).emit('preyCaught')
-        io.to(socket.lobbyCode).emit('gameOver', { winner: 'hunter' })
-        console.log(`[GAME] Hunter caught Prey in ${socket.lobbyCode}`)
-    })
-
-    socket.on('preyEscaped', () => {
-        const code = socket.lobbyCode
-        const lobby = lobbies[code]
-        if (!lobby) return
-
-        io.to(code).emit('playerEscaped', { id: socket.id })
-
-        // Check if all living prey have escaped (simplified: broadcast end)
-        const alivePrey = lobby.players.filter(p => p.role === 'prey' && p.hp > 0 && p.id !== socket.id)
-        if (alivePrey.length === 0) {
-            io.to(code).emit('gameOver', { winner: 'prey' })
-            console.log(`[GAME] All prey escaped in ${code}`)
-        }
-    })
-
-    // --- Cleanup ---
     socket.on('disconnect', () => {
-        const code = socket.lobbyCode
-        if (code && lobbies[code]) {
-            const lobby = lobbies[code]
-            lobby.players = lobby.players.filter(p => p.id !== socket.id)
-            io.to(code).emit('peerDisconnected', { id: socket.id })
-            io.to(code).emit('playerCount', { count: lobby.players.length, max: lobby.maxPlayers })
-
-            if (lobby.players.length === 0) {
-                delete lobbies[code]
-                console.log(`[-] Lobby ${code} closed (empty)`)
-            } else {
-                // If host left, assign new host
-                if (lobby.host === socket.id) {
-                    lobby.host = lobby.players[0].id
-                    io.to(lobby.host).emit('youAreHost')
-                }
-                console.log(`[-] ${socket.id} left ${code} (${lobby.players.length} remain)`)
-            }
-        }
         console.log(`[-] Disconnected: ${socket.id}`)
     })
 })

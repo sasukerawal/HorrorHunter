@@ -1,0 +1,103 @@
+{
+  "id": "overgrown",
+  "name": "The Overgrown Wing",
+  "wallHeight": 4,
+  "rooms": [
+    {"id":"quarantine-gate","name":"Quarantine Gate","x":-16,"z":-13,"w":12,"d":10},
+    {"id":"greenhouse","name":"Greenhouse","x":-1,"z":-12,"w":18,"d":12},
+    {"id":"dormitory","name":"Dormitory","x":15,"z":-13,"w":14,"d":10},
+    {"id":"flooded-baths","name":"Flooded Baths","x":-16,"z":-1,"w":12,"d":14},
+    {"id":"root-tunnel","name":"Root Tunnel","x":-6,"z":0,"w":8,"d":12},
+    {"id":"the-heart","name":"The Heart","x":5,"z":1,"w":14,"d":14},
+    {"id":"vein-passage","name":"Vein Passage","x":17,"z":-1,"w":10,"d":14},
+    {"id":"kitchen","name":"Kitchen","x":-15,"z":11,"w":14,"d":10},
+    {"id":"records","name":"Records","x":-5,"z":11,"w":6,"d":10},
+    {"id":"cellar","name":"Cellar","x":5,"z":13,"w":14,"d":10},
+    {"id":"generator","name":"Generator","x":17,"z":12,"w":10,"d":12}
+  ],
+  "doors": [
+    {"a":"quarantine-gate","b":"greenhouse","x":-10,"z":-13,"axis":"z","width":2.4},
+    {"a":"quarantine-gate","b":"flooded-baths","x":-16,"z":-8,"axis":"x","width":2.4},
+    {"a":"greenhouse","b":"dormitory","x":8,"z":-13,"axis":"z","width":2.4},
+    {"a":"greenhouse","b":"root-tunnel","x":-6,"z":-6,"axis":"x","width":2.4},
+    {"a":"greenhouse","b":"the-heart","x":3,"z":-6,"axis":"x","width":2.4},
+    {"a":"dormitory","b":"vein-passage","x":17,"z":-8,"axis":"x","width":2.4},
+    {"a":"vein-passage","b":"the-heart","x":12,"z":0,"axis":"z","width":2.4},
+    {"a":"root-tunnel","b":"the-heart","x":-2,"z":0,"axis":"z","width":2.4},
+    {"a":"root-tunnel","b":"flooded-baths","x":-10,"z":0,"axis":"z","width":2.4},
+    {"a":"root-tunnel","b":"records","x":-5,"z":6,"axis":"x","width":2.4},
+    {"a":"flooded-baths","b":"kitchen","x":-16,"z":6,"axis":"x","width":2.4},
+    {"a":"kitchen","b":"records","x":-8,"z":11,"axis":"z","width":2.4},
+    {"a":"records","b":"cellar","x":-2,"z":12,"axis":"z","width":2.4},
+    {"a":"cellar","b":"the-heart","x":5,"z":8,"axis":"x","width":2.4},
+    {"a":"cellar","b":"generator","x":12,"z":13,"axis":"z","width":2.4},
+    {"a":"generator","b":"vein-passage","x":17,"z":6,"axis":"x","width":2.4}
+  ],
+  "vents": [
+    {"a":"flooded-baths","b":"greenhouse","x":-10,"z":-7,"axis":"z","width":1.2},
+    {"a":"root-tunnel","b":"kitchen","x":-9,"z":6,"axis":"x","width":1.2}
+  ],
+  "exits": ["quarantine-gate","kitchen","generator"],
+  "spawns": [
+    {"role":"hunter","room":"the-heart","x":11.36,"z":-5.06},
+    {"role":"prey","room":"dormitory","x":20.87,"z":-11.78},
+    {"role":"prey","room":"root-tunnel","x":-5.32,"z":3.19},
+    {"role":"prey","room":"root-tunnel","x":-6.92,"z":2.67},
+    {"role":"prey","room":"flooded-baths","x":-13.26,"z":-3.4},
+    {"role":"prey","room":"cellar","x":3.2,"z":11.77},
+    {"role":"prey","room":"the-heart","x":0.26,"z":6.22},
+    {"role":"prey","room":"cellar","x":0.24,"z":10.55}
+  ],
+  "lockers": [
+    {"room":"records","x":-5.91,"z":15.7,"ry":0},
+    {"room":"dormitory","x":9.65,"z":-17.7,"ry":3.14},
+    {"room":"cellar","x":11.7,"z":16.6,"ry":1.57},
+    {"room":"the-heart","x":0.08,"z":7.7,"ry":0},
+    {"room":"flooded-baths","x":-12.21,"z":5.7,"ry":0},
+    {"room":"quarantine-gate","x":-21.7,"z":-16.7,"ry":-1.5708},
+    {"room":"greenhouse","x":6.94,"z":-6.3,"ry":0},
+    {"room":"records","x":-2.88,"z":15.7,"ry":0}
+  ],
+  "monitors": [
+    {"room":"vein-passage","x":21.2,"z":-2},
+    {"room":"dormitory","x":10.5,"z":-17.2},
+    {"room":"the-heart","x":-1.2,"z":6.5}
+  ],
+  "cover": [
+    {"room":"quarantine-gate","x":-16.4,"z":-11.9,"kind":"crate","along":"x"},
+    {"room":"greenhouse","x":-4.65,"z":-12.4,"kind":"roots","along":"x"},
+    {"room":"greenhouse","x":1.1,"z":-12.4,"kind":"roots","along":"x"},
+    {"room":"greenhouse","x":-4.15,"z":-15.15,"kind":"roots","along":"x"},
+    {"room":"dormitory","x":15.1,"z":-13.9,"kind":"bed","along":"x"},
+    {"room":"flooded-baths","x":-20.9,"z":-0.15,"kind":"barrel","along":"x"},
+    {"room":"root-tunnel","x":-8.65,"z":2.85,"kind":"crate","along":"x"},
+    {"room":"the-heart","x":3.6,"z":-0.4,"kind":"barrel","along":"x"},
+    {"room":"the-heart","x":5.85,"z":3.35,"kind":"barrel","along":"x"},
+    {"room":"the-heart","x":5.85,"z":-2.65,"kind":"barrel","along":"x"},
+    {"room":"vein-passage","x":15.85,"z":1.6,"kind":"crate","along":"x"},
+    {"room":"kitchen","x":-13.15,"z":10.6,"kind":"crate","along":"x"},
+    {"room":"cellar","x":9.0,"z":9.6,"kind":"roots","along":"z"},
+    {"room":"generator","x":13.6,"z":7.1,"kind":"bed","along":"x"}
+  ],
+  "pickups": [
+    {"room":"dormitory","x":14.5,"z":-10.6},
+    {"room":"flooded-baths","x":-15.66,"z":3.17},
+    {"room":"quarantine-gate","x":-18.13,"z":-10.86},
+    {"room":"root-tunnel","x":-4.37,"z":-0.26},
+    {"room":"kitchen","x":-15.48,"z":8.51},
+    {"room":"flooded-baths","x":-11.94,"z":-7.14}
+  ],
+  "landmarks": [
+    {"room":"quarantine-gate","x":-16,"z":-13,"type":"gate-barrier"},
+    {"room":"greenhouse","x":-1,"z":-12,"type":"root-planters"},
+    {"room":"dormitory","x":15,"z":-13,"type":"bunk-beds"},
+    {"room":"flooded-baths","x":-16,"z":-1,"type":"tiled-bath"},
+    {"room":"root-tunnel","x":-6,"z":0,"type":"root-arch"},
+    {"room":"the-heart","x":5,"z":1,"type":"pulsing-core"},
+    {"room":"vein-passage","x":17,"z":-1,"type":"vein-wall"},
+    {"room":"kitchen","x":-15,"z":11,"type":"kitchen-stove"},
+    {"room":"records","x":-5,"z":11,"type":"filing-cabinets"},
+    {"room":"cellar","x":5,"z":13,"type":"wine-racks"},
+    {"room":"generator","x":17,"z":12,"type":"generator-unit"}
+  ]
+}

@@ -1,0 +1,124 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>engine test</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style>
+</head><body><canvas id="c"></canvas>
+<script type="module">
+// top-level await is allowed in modules
+
+import { Engine } from './src/engine.js'
+import * as THREE_NS from 'three'
+window.THREE = THREE_NS
+const q = new URLSearchParams(location.search)
+const canvas = document.getElementById('c')
+const engine = new Engine()
+// The map path of the game: the map is built in slices (startPrebuild / takeMap, as in the lobby), then engine.init takes it.
+// async=0 lets init build the map itself, in slices; the timings are for the profile harness.
+const mapId = q.get('map') || 'hospital'
+const { startPrebuild, takeMap, listenPrebuild, prebuildFraction } = await import('./src/mapPrebuild.js')
+window.__progress = []; window.__last = performance.now()
+listenPrebuild((p) => { const now = performance.now(); const gap = now - window.__last; window.__last = now; if (gap > (window.__maxGap?.ms ?? 0)) window.__maxGap = { ms: +gap.toFixed(1), before: window.__prevLabel }; window.__prevLabel = p.phase + ' ' + (p.room || p.pass || p.done || ''); window.__progress.push(p); window.__frac = prebuildFraction(p) })
+// the lobby does this while it waits (preloadAssets: prewarm of the exit-sign canvases), before START
+const { prewarmEngineTextures } = await import('./src/engine.js')
+prewarmEngineTextures()
+const t0 = performance.now()
+startPrebuild(mapId)
+const prebuilt = await takeMap(mapId)
+window.__asyncBuildMs = +(performance.now() - t0).toFixed(1)
+listenPrebuild(null)
+const tInit = performance.now()
+await engine.init(canvas, null, mapId, prebuilt)
+window.__initMs = +(performance.now() - tInit).toFixed(1)
+const t1 = performance.now()
+await engine.renderer.compileAsync(engine.scene, engine.camera)
+// the game's effects layer (fear screen, veins, tunnel vision): attached as main.js does; ?fx=0 leaves it off
+const effectsHook = await import('./src/effectsHook.js')
+const qual = new URLSearchParams(location.search).get('quality') || (new URLSearchParams(location.search).get('lowspec') === '1' ? 'low' : 'high')
+if (new URLSearchParams(location.search).get('fx') !== '0') effectsHook.attach(engine, engine.mapData, qual, false)
+window.__fx = effectsHook
+// peer=prey|hunter: one figure (the game's body) placed in front of the camera by the caller (window.__peer)
+if (new URLSearchParams(location.search).get('peer')) {
+    const pk = new URLSearchParams(location.search).get('peer')
+    const mod = pk === 'hunter' ? await import('./src/hunterBody.js') : await import('./src/preyBody.js')
+    const fig = pk === 'hunter' ? mod.buildHunterBody() : mod.buildPreyBody()
+    fig.visible = false
+    engine.scene.add(fig)
+    window.__peer = fig
+    window.__peerKind = pk
+}
+// vm=1: the first-person view model (the game's Viewmodel) on the camera, as in main.js
+if (new URLSearchParams(location.search).get('vm') === '1') {
+    const { Viewmodel } = await import('./src/viewmodel.js')
+    if (!engine.scene.children.includes(engine.camera)) engine.scene.add(engine.camera)
+    window.__vm = new Viewmodel(engine.camera, new URLSearchParams(location.search).get('role') || 'prey')
+}
+window.__compileAsyncMs = +(performance.now() - t1).toFixed(1)
+const role = q.get('role') || 'prey'
+engine.setRole(role)
+if (q.get('flash') !== null) engine.setFlashlightVisible(q.get('flash') === '1')
+const cam = engine.camera
+const sp = role === 'hunter' ? engine.mapData.spawnHunter : engine.mapData.spawnPrey
+const roomName = q.get('room')
+let rx = null, rz = null
+if (roomName) { const rr = engine.rooms.find(r => r.name === roomName); rx = rr.x - rr.w / 2 + 1.2; rz = rr.z - rr.h / 2 + 1.2 }
+const ox = roomName ? rx : sp.x, oz = roomName ? rz : sp.z
+cam.position.set(Number(q.get('x') ?? ox), Number(q.get('y') ?? 1.7), Number(q.get('z') ?? oz))
+cam.rotation.order = 'YXZ'
+if (roomName) {
+    const rr = engine.rooms.find(r => r.name === roomName)
+    const dx = rr.x - cam.position.x, dy = 1.2 - cam.position.y, dz = rr.z - cam.position.z
+    cam.rotation.set(Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(-dx, -dz), 0)
+} else cam.rotation.set(Number(q.get('pitch') ?? 0), Number(q.get('yaw') ?? 0), 0)
+window.engine = engine
+if (q.get('tune')) engine._flashTune = JSON.parse(q.get('tune'))
+if (q.get('pen')) { engine.volumetric.light.penumbra = Number(q.get('pen')) }
+if (q.get('dec')) { engine.volumetric.light.decay = Number(q.get('dec')) }
+if (q.get('probe') === '1') {
+    // white 4 m plane 3 m in front of the camera: the test surface for flashlight strength
+    const THREE = await import('three')
+    const pd = Number(q.get('pd') ?? 3)
+    const fwd = new THREE.Vector3(0, 0, -1).applyEuler(cam.rotation)
+    const pl = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshStandardMaterial({ color: Number('0x' + (q.get('pcol') ?? 'ffffff')), roughness: 0.8 }))
+    pl.position.copy(cam.position).addScaledVector(fwd, pd)
+    if (q.get('pmat')) pl.userData.mat = q.get('pmat')   // material kind for the surface gain (wall, floor, door, prop)
+    engine._flashExtraTargets = [pl]
+    pl.lookAt(cam.position)
+    pl.userData.nonColliding = true
+    engine.scene.add(pl)
+}
+if (q.get('open') === '1') for (const d of engine.doors) engine.applyRemoteDoorByKey(d.key, true)
+if (q.get('exit')) engine.setExitState(q.get('exit'))
+// locker checks (lockers=1): for each locker, a ray from the hidden eye along its yaw must be free for 1.5 m
+if (q.get('lockers') === '1') {
+    const coll = engine.getCollisionMeshList()
+    window.__lockerTest = engine.lockers.map((L) => {
+        const dir = new THREE_NS.Vector3(-Math.sin(L.lockedYaw), 0, -Math.cos(L.lockedYaw))
+        const ray = new THREE_NS.Raycaster(new THREE_NS.Vector3(L.viewX, 1.7, L.viewZ), dir, 0, 1.5)
+        const hits = ray.intersectObjects(coll.filter(m => m !== L.mesh), false)
+        return { key: L.key, room: L.roomName, ry: +L.lockedYaw.toFixed(3), free: hits.length === 0,
+            hitRoom: hits[0] ? (hits[0].object.userData?.rooms?.[0] ?? 'collider') : null, hitDist: hits[0] ? +hits[0].distance.toFixed(2) : null }
+    })
+}
+// one locker view (view=<index>): the hidden eye, the front hidden, the dark frame shown; turn=<rad> adds a look
+if (q.get('view') !== null) {
+    const L = engine.lockers[Number(q.get('view'))]
+    cam.position.set(L.viewX, 1.7, L.viewZ)
+    cam.quaternion.setFromEuler(new THREE_NS.Euler(0, L.lockedYaw + Number(q.get('turn') ?? 0), 0, 'YXZ'))
+    L.setFrontVisible(false)
+    const hf = await import('./src/hideFrame.js')
+    hf.showHideFrame(true)
+}
+let last = performance.now(), frames = 0, worst = 0, sum = 0
+function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now
+    const tf0 = performance.now()
+    engine.update(now / 1000, 0, dt, 75)
+    engine.updateOcclusion(cam.position)
+    engine.render()
+    if (!window.__firstFrame) window.__firstFrame = [+tf0.toFixed(0), +(performance.now()).toFixed(0)]   // the first render: counted apart
+    frames++; const ft = dt * 1000; sum += ft; worst = Math.max(worst, ft)
+    window.__stats = { frames, avgMs: sum / frames, worstMs: worst, calls: engine.renderer.info.render.calls, tris: engine.renderer.info.render.triangles, geoms: engine.renderer.info.memory.geometries, tex: engine.renderer.info.memory.textures }
+    requestAnimationFrame(loop)
+}
+requestAnimationFrame(loop)
+window.__ready = true
+</script></body></html>

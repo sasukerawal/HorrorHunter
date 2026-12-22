@@ -63,26 +63,63 @@ body {
   transform: scale(1.08);
 }
 
-#jumpscare-overlay.active {
-  opacity: 1;
-  animation: jumpscareImpact 0.12s steps(2) infinite;
-}
+/* One hard cut to the face, which lunges at the player while its mouth tears open (three pictures laid over each
+   other), then a slow push-in. The screen gets brighter once and stays: no shake, no strobe. */
+#jumpscare-overlay.active { opacity: 1; transform: none; }
 
-#jumpscare-image {
-  width: min(100vw, 980px);
-  height: min(100vh, 720px);
+#jumpscare-face {
+  /* centred by its margins: wider than an upright phone, so a grid would push it to the right */
+  --h: min(100vh, 170vw);
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  height: var(--h);
+  width: calc(var(--h) * 0.8);
+  margin: calc(var(--h) * -0.5) 0 0 calc(var(--h) * -0.4);
+  transform-origin: 50% 62%;
+}
+#jumpscare-face img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
-  filter: contrast(1.55) saturate(0.25) brightness(1.1) drop-shadow(0 0 40px rgba(255, 0, 40, 0.85));
+  transform: scaleX(var(--scare-flip, 1));
+}
+#jumpscare-face .scare-2, #jumpscare-face .scare-3 { opacity: 0; }
+
+#jumpscare-overlay.active #jumpscare-face { animation: scareLunge 2s linear forwards; }
+#jumpscare-overlay.active .scare-2 { animation: scareIn 0.07s linear 0.1s forwards; }
+#jumpscare-overlay.active .scare-3 { animation: scareIn 0.12s linear 0.2s forwards; }
+
+@keyframes scareLunge {
+  0%   { transform: scale(0.62) translateY(4%); animation-timing-function: cubic-bezier(0.2, 0, 0.1, 1); }
+  17%  { transform: scale(1.16) rotate(-3deg); }
+  100% { transform: scale(1.3) rotate(-4deg); }
+}
+@keyframes scareIn { to { opacity: 1; } }
+
+/* Reduced motion: the open mouth fades in over 0.4 s, nothing moves */
+@media (prefers-reduced-motion: reduce) {
+  #jumpscare-overlay.active { animation: jumpscareFade 0.4s ease-out forwards; }
+  #jumpscare-overlay.active #jumpscare-face { animation: none; }
+  #jumpscare-overlay.active .scare-2, #jumpscare-overlay.active .scare-3 { animation: none; opacity: 1; }
 }
 
+@keyframes jumpscareFade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+/* Voice panic: a gentle red edge glow. The JS allows at most one pulse per 1.2 s. */
 #voice-panic-pulse {
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: 75;
   opacity: 0;
-  background: radial-gradient(circle at center, transparent 28%, rgba(255, 0, 60, 0.35) 58%, transparent 78%);
-  transition: opacity 0.18s linear;
+  background: radial-gradient(circle at center, transparent 28%, rgba(255, 0, 60, 0.3) 58%, transparent 78%);
+  transition: opacity 0.35s ease-in-out;
 }
 
 #voice-panic-pulse.active {
@@ -111,42 +148,49 @@ body {
   to   { box-shadow: 0 0 12px rgba(0, 255, 204, 0.85); border-color: rgba(0, 255, 204, 0.9); }
 }
 
-@keyframes jumpscareImpact {
-  0%   { transform: scale(1.08) translate(0, 0); filter: contrast(1.2); }
-  35%  { transform: scale(1.16) translate(-9px, 5px); filter: contrast(1.7) hue-rotate(-8deg); }
-  70%  { transform: scale(1.11) translate(8px, -6px); filter: contrast(1.45) hue-rotate(8deg); }
-  100% { transform: scale(1.14) translate(-3px, 4px); filter: contrast(1.6); }
-}
-
 /* ==================== LOBBY ==================== */
+/* Column flow with scrolling: every control can be reached on short phone screens.
+   Children use margin:auto (not align-items:center), so the top never clips. */
 #ui-overlay {
   position: fixed;
   inset: 0;
   background: radial-gradient(ellipse at 50% 30%, #1a0008 0%, #000000 100%);
   display: flex;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
+  /* safe: a centred lobby taller than the screen starts at the top and can be scrolled to (plain center cuts the top off) */
+  justify-content: safe center;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding:
+    max(12px, env(safe-area-inset-top))
+    max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-left));
   z-index: 100;
 }
 
 .lobby-container {
+  container-type: inline-size;
+  margin: auto;
   text-align: center;
   max-width: 480px;
-  width: 90%;
-  padding: 40px 32px;
+  width: 100%;
+  padding: clamp(18px, 4vh, 40px) clamp(16px, 5vw, 32px);
   background: rgba(5, 0, 10, 0.9);
   border: 1px solid var(--border);
   box-shadow: 0 0 60px rgba(255, 0, 60, 0.15), inset 0 0 40px rgba(255, 0, 60, 0.05);
   border-radius: 4px;
 }
 
-/* Glitch title (CSS-only glitch via text-shadow) */
+/* Glitch title (CSS-only glitch via text-shadow). One line on every phone. */
 .glitch-title {
   font-family: var(--font-horror);
-  font-size: clamp(2.8rem, 8vw, 5rem);
+  font-size: clamp(2rem, 12cqi, 4.5rem);
   color: #ff003c;
   text-shadow: 2px 0 #00ffcc, -2px 0 #ff003c;
-  letter-spacing: 6px;
+  letter-spacing: clamp(3px, 1vw, 6px);
+  white-space: nowrap;
   animation: glitch 2.5s infinite steps(1);
   margin-bottom: 4px;
 }
@@ -222,6 +266,16 @@ body {
   letter-spacing: 1px;
 }
 
+/* Narrow screens: code field full width, PASTE and JOIN share the next row */
+@media (max-width: 520px) {
+  .join-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  input#code-input {
+    grid-column: 1 / -1;
+  }
+}
+
 input#code-input {
   min-width: 0;
   padding: 12px 12px;
@@ -244,6 +298,7 @@ input#code-input:focus {
 }
 
 .btn {
+  min-height: 44px;
   padding: 12px 24px;
   font-family: var(--font-mono);
   font-size: 0.9rem;
@@ -253,6 +308,29 @@ input#code-input:focus {
   border-radius: 2px;
   transition: all 0.15s;
   white-space: nowrap;
+}
+
+.btn:focus-visible,
+.btn-test:focus-visible,
+.btn-copy:focus-visible,
+.credits-box a:focus-visible,
+.credits-box button:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+.btn-credits {
+  margin-top: 18px;
+  background: transparent;
+  color: #888;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  letter-spacing: 3px;
+  font-size: 0.75rem;
+}
+
+.btn-credits:hover {
+  color: var(--cyan);
+  border-color: var(--cyan);
 }
 
 .btn-host {
@@ -318,11 +396,14 @@ input#code-input:focus {
   text-transform: uppercase;
 }
 
+#room-code-panel { container-type: inline-size; }
+
 #room-code {
   font-family: var(--font-mono);
-  font-size: 3rem;
+  font-size: min(3rem, 11cqi);
   color: var(--cyan);
-  letter-spacing: 12px;
+  letter-spacing: 0.2em;
+  white-space: nowrap;
   text-shadow: 0 0 20px rgba(0, 255, 204, 0.6);
   transition: opacity 0.3s;
 }
@@ -335,9 +416,17 @@ input#code-input:focus {
 
 .code-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 10px 12px;
+}
+
+/* Hosted: HOST and JOIN step aside so the code, count and START GAME all fit */
+.lobby-actions.hosted .btn-host,
+.lobby-actions.hosted .divider,
+.lobby-actions.hosted .join-row {
+  display: none;
 }
 
 .btn-copy {
@@ -365,6 +454,46 @@ input#code-input:focus {
   color: var(--cyan);
   letter-spacing: 2px;
   margin-top: 12px;
+}
+
+.player-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: #aaa;
+  letter-spacing: 1px;
+}
+
+.map-row {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--cyan);
+  letter-spacing: 2px;
+}
+
+.map-select {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  background: #0a0a0a;
+  color: #ddd;
+  border: 1px solid rgba(0, 255, 204, 0.4);
+  padding: 4px 6px;
+}
+
+.map-select:disabled {
+  opacity: 0.6;
+}
+
+.leave-lobby {
+  margin-top: 10px;
+  width: 100%;
 }
 
 .btn-start {
@@ -469,6 +598,8 @@ input#code-input:focus {
 }
 
 /* ==================== CROSSHAIR ==================== */
+#crosshair.hit .ch-h,
+#crosshair.hit .ch-v { background: #ff3b30; box-shadow: 0 0 6px #ff3b30; transform: rotate(45deg) scale(1.7); }
 #crosshair {
   position: fixed;
   top: 50%;
@@ -596,76 +727,50 @@ body::after {
       rgba(40, 0, 0, var(--vignette-blood-opacity)) 58%,
       rgba(0, 0, 0, var(--vignette-opacity)) 100%);
   pointer-events: none;
-  z-index: 60;
+  z-index: 45;   /* under the HUD (50): timer and hearts stay readable at full fear */
   transition: background 0.12s linear;
 }
 
 #vignette.high {
   background: radial-gradient(ellipse at center,
       transparent var(--vignette-clear-radius),
-      rgba(40, 0, 0, calc(var(--vignette-opacity) * 0.6 + var(--vignette-blood-opacity))) 55%,
+      rgba(40, 0, 0, calc(var(--vignette-opacity) * 0.25 + var(--vignette-blood-opacity))) 62%,
       rgba(0, 0, 0, var(--vignette-opacity)) 100%);
 }
 
 /* ==================== FEAR GLITCH (Chromatic Aberration) ==================== */
+/* No contrast() here: the maps are dark, and contrast pushes everything below 10% to pure black.
+   No animated filters either: a full-screen filter that changes every frame is costly on phones. */
 .fear-state {
-  filter: sepia(0.2) contrast(1.1) saturate(1.2) !important;
+  filter: sepia(0.15) saturate(1.1) !important;
 }
 
 .fear-glitch {
-  filter: contrast(1.2) saturate(1.5) !important;
-  animation: chromatic-shift 0.15s infinite steps(2) !important;
+  filter: saturate(1.25) !important;
 }
 
 .high-panic {
-  /* Combine jitter movement + chromatic glitch + greyscale desaturation */
-  animation: jitter 0.1s infinite, chromatic-shift 0.15s infinite steps(2) !important;
-  filter: saturate(0.25) contrast(1.25) brightness(0.85) !important;
+  /* Slow sway + desaturation. Replaces the 10 Hz jitter and strobe. */
+  animation: sway 2.4s ease-in-out infinite !important;
+  filter: saturate(0.5) !important;
 }
 
-@keyframes jitter {
-  0% {
-    transform: translate(1px, 1px);
-  }
-
-  50% {
-    transform: translate(-1px, -2px);
-  }
-
-  100% {
-    transform: translate(2px, 1px);
-  }
+@keyframes sway {
+  0%, 100% { transform: translate(0, 0); }
+  50%      { transform: translate(1px, -1px); }
 }
 
-@keyframes chromatic-shift {
-  0% {
-    filter: contrast(1.2) saturate(1.5);
-  }
-
-  25% {
-    filter: contrast(1.3) saturate(1.6) hue-rotate(2deg);
-    text-shadow: 2px 0 red, -2px 0 blue;
-  }
-
-  50% {
-    filter: contrast(1.15) saturate(1.4) hue-rotate(-2deg);
-    text-shadow: -1px 0 red, 1px 0 blue;
-  }
-
-  75% {
-    filter: contrast(1.25) saturate(1.5) hue-rotate(1deg);
-  }
-
-  100% {
-    filter: contrast(1.2) saturate(1.5);
-    text-shadow: 2px 0 red, -2px 0 blue;
+@media (prefers-reduced-motion: reduce) {
+  .fear-glitch,
+  .high-panic {
+    animation: none !important;
   }
 }
 
 /* ==================== INTERACTION PROMPT ==================== */
 #interact-prompt {
   position: fixed;
-  bottom: 45%;
+  bottom: 32%;
   left: 50%;
   transform: translateX(-50%);
   font-family: var(--font-mono);
@@ -812,12 +917,12 @@ body::after {
 /* ==================== PHASE FILTER ON CANVAS ==================== */
 #game-canvas.phase-active {
   filter: hue-rotate(180deg) saturate(1.4) brightness(0.9) !important;
-  animation: phaseGhost 0.4s infinite alternate !important;
+  animation: phaseGhost 1.2s ease-in-out infinite alternate !important;
 }
 
 @keyframes phaseGhost {
-  from { filter: hue-rotate(160deg) saturate(1.3) brightness(0.85); }
-  to   { filter: hue-rotate(200deg) saturate(1.6) brightness(1.0); }
+  from { filter: hue-rotate(170deg) saturate(1.3) brightness(0.88); }
+  to   { filter: hue-rotate(190deg) saturate(1.5) brightness(0.98); }
 }
 
 /* ==================== EXTRACTION DIRECTIONAL ARROW ==================== */
@@ -832,7 +937,7 @@ body::after {
   pointer-events: none;
   z-index: 70;
   font-family: var(--font-mono);
-  animation: arrowPulse 0.8s infinite alternate;
+  animation: arrowPulse 1.2s ease-in-out infinite alternate;
   /* The arrow points UP at 0deg; main.js rotates it toward extraction */
   transform-origin: center center;
   margin-top: -120px;
@@ -854,6 +959,9 @@ body::after {
   color: #ffaa44;
   letter-spacing: 3px;
   text-shadow: 0 0 8px rgba(255, 170, 68, 0.6);
+  padding: 6px 12px;
+  background: rgba(0, 0, 0, 0.72); /* readable over a lit door */
+  text-align: center;
   pointer-events: none;
   z-index: 55;
   opacity: 0;
@@ -874,12 +982,12 @@ body::after {
 }
 
 .hp-hearts.hp-critical {
-  animation: hpFlash 0.35s infinite alternate;
+  animation: hpFlash 0.7s ease-in-out infinite alternate;
 }
 
 @keyframes hpFlash {
   from { opacity: 1; transform: scale(1); }
-  to   { opacity: 0.5; transform: scale(1.15); filter: drop-shadow(0 0 12px rgba(255, 0, 0, 0.9)); }
+  to   { opacity: 0.6; transform: scale(1.1); filter: drop-shadow(0 0 12px rgba(255, 0, 0, 0.9)); }
 }
 
 /* ==================== BPM SOURCE INDICATOR ==================== */
@@ -980,21 +1088,24 @@ body::after {
   pointer-events: all;
 }
 
-/* Action buttons: stacked bottom-right */
+/* Action buttons: a two-column thumb cluster, bottom-right, clear of the notch and home bar */
 #mobile-action-btns {
   position: absolute;
-  bottom: max(28px, env(safe-area-inset-bottom, 28px));
-  right: max(20px, env(safe-area-inset-right, 20px));
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  right: max(12px, env(safe-area-inset-right, 0px));
+  display: grid;
+  grid-template-columns: repeat(2, 58px);
+  gap: 8px;
   align-items: center;
+  justify-items: center;
   pointer-events: all;
 }
 
 .m-btn {
-  width: 60px;
-  height: 60px;
+  width: 58px;
+  height: 58px;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.6);
   border: 2px solid rgba(255, 255, 255, 0.3);
@@ -1017,12 +1128,28 @@ body::after {
   border-color: rgba(0, 255, 204, 0.8);
 }
 
-/* Hunter fire button — bigger and red so it reads as the trigger */
+/* Dash label: small text in a round button */
+.m-btn-text {
+  font-size: 0.62rem;
+  letter-spacing: 1px;
+  border-color: rgba(0, 255, 204, 0.5);
+  color: var(--cyan);
+}
+
+/* Prey decoy button: 58 px like the others, label above the count */
+.m-btn-decoy { flex-direction: column; gap: 1px; border-color: rgba(0, 255, 204, 0.5); }
+.m-btn-decoy .m-btn-label { font-size: 0.5rem; letter-spacing: 1px; color: var(--cyan); }
+.m-btn-decoy .m-btn-count { font-size: 0.95rem; font-weight: bold; color: #fff; }
+/* In a locker the jump button becomes BREATH */
+#m-jump.breath { font-size: 0.55rem; letter-spacing: 1px; border-color: rgba(0, 255, 204, 0.5); color: var(--cyan); }
+
+/* Hunter fire button — bigger and red so it reads as the trigger; spans two rows */
 .m-btn-fire {
-  width: 74px;
-  height: 74px;
+  width: 72px;
+  height: 72px;
   font-size: 1.6rem;
   border-color: rgba(255, 0, 60, 0.55);
+  grid-row: span 2;
 }
 
 .m-btn-fire:active {
@@ -1035,6 +1162,7 @@ body::after {
   position: absolute;
   bottom: 20px;
   left: 20px;
+  width: 220px;
   background: rgba(0, 0, 0, 0.84);
   border: 1px solid rgba(0, 255, 204, 0.28);
   border-radius: 4px;
@@ -1122,6 +1250,14 @@ body::after {
   gap: 6px;
 }
 
+.mic-note {
+  margin-top: 8px;
+  font-size: 0.56rem;
+  line-height: 1.5;
+  letter-spacing: 0.5px;
+  color: #777;
+}
+
 .btn-test {
   padding: 6px 10px;
   font-family: var(--font-mono);
@@ -1161,11 +1297,20 @@ body::after {
   cursor: pointer;
 }
 
+/* touch: the briefing does not take touches, so the stick and the look zone work from the first frame; it closes by its timer */
+body.touch-ui #controls-intro,
+body.touch-ui #controls-intro * {
+  pointer-events: none !important;
+}
+
 #controls-intro-box {
   max-width: 520px;
   width: 92%;
-  max-height: 90vh;
-  overflow-y: auto;
+  max-height: 94vh;
+  max-height: 94dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: rgba(4, 0, 10, 0.97);
   border: 1px solid rgba(255, 0, 60, 0.38);
   border-radius: 4px;
@@ -1173,6 +1318,15 @@ body::after {
   box-shadow: 0 0 60px rgba(0, 0, 0, 0.9), 0 0 28px rgba(255, 0, 60, 0.1);
   cursor: default;
   pointer-events: all;
+}
+
+/* Only the controls list scrolls; the role and the continue line always stay on screen */
+#ci-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 #ci-role {
@@ -1259,6 +1413,7 @@ body::after {
 }
 
 #ci-footer {
+  flex: 0 0 auto;
   margin-top: 20px;
   text-align: center;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
@@ -1292,5 +1447,477 @@ body::after {
   #ability-panel { bottom: 8px; left: 8px; }
   #fear-panel { bottom: 8px; right: 8px; }
   .joy-zone { height: 50%; }
-  #mobile-action-btns { bottom: 12px; }
 }
+
+/* ==================== LOBBY ON PHONES AND SHORT SCREENS ==================== */
+/* The device check moves below the lobby. The whole lobby scrolls. */
+@media (max-width: 900px) {
+  #lobby-test-panel {
+    position: relative;
+    bottom: auto;
+    left: auto;
+    order: 2;
+    flex-shrink: 0;
+    margin: 16px auto 0;
+    width: min(260px, 100%);
+  }
+  .lobby-container { order: 1; }
+}
+
+/* Landscape phones (about 390 px tall): tighter spacing so the Host button and the room code fit */
+@media (max-height: 500px) {
+  .lobby-container { padding: 12px 16px; }
+  .subtitle { margin-bottom: 12px; }
+  .lobby-actions { gap: 10px; }
+  .glitch-title { font-size: clamp(1.8rem, 9vh, 2.6rem); margin-bottom: 0; }
+  #room-code { font-size: 2rem; letter-spacing: 8px; }
+  #room-code-panel { margin-top: 12px; padding: 10px; }
+  .status-msg { margin-top: 10px; }
+  .btn-credits { margin-top: 10px; }
+  .btn-start { margin-top: 6px; }
+}
+
+/* ==================== TOUCH LAYOUT (phones and tablets) ==================== */
+/* Lanes, so nothing overlaps:
+   top-left: timer, then the ability meters below it
+   top-centre: fear graph
+   top-right: peer fear and biometric status
+   bottom-left: joystick
+   bottom-right: thumb buttons
+   bottom-centre: mic indicator */
+@media (pointer: coarse) {
+  #hud-topleft {
+    top: max(8px, env(safe-area-inset-top, 0px));
+    left: max(8px, env(safe-area-inset-left, 0px));
+    padding: 4px 8px;
+  }
+
+  #hud-timer { font-size: 1.5rem; letter-spacing: 2px; }
+  #hud-role  { font-size: 0.6rem; }
+
+  #hud-topright {
+    top: max(8px, env(safe-area-inset-top, 0px));
+    right: max(8px, env(safe-area-inset-right, 0px));
+    max-width: 40%;
+    font-size: 0.6rem;
+    text-align: right;
+    line-height: 1.35;
+  }
+
+  #hud-topright .bpm-source,
+  #hud-topright .fear-source { margin-top: 0; }
+
+  /* Fear graph: top-centre, between the timer and the status text */
+  #fear-panel {
+    top: max(8px, env(safe-area-inset-top, 0px));
+    bottom: auto;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    align-items: center;
+    gap: 2px;
+  }
+  #hud-bpm { font-size: 0.6rem; }
+  #fear-graph { width: 110px; height: 33px; }
+
+  /* Ability meters: under the timer, left side (clear of the joystick) */
+  #ability-panel {
+    top: calc(max(8px, env(safe-area-inset-top, 0px)) + 96px);
+    bottom: auto;
+    left: max(8px, env(safe-area-inset-left, 0px));
+    gap: 6px;
+  }
+  #flashlight-status { font-size: 0.6rem; padding: 4px 8px; }
+  .meter { min-width: 130px; padding: 4px 8px; }
+  .meter-label { font-size: 0.55rem; }
+
+  /* Mic indicator: bottom-centre, between the joystick and the buttons */
+  #mic-indicator {
+    top: auto;
+    right: auto;
+    left: 50%;
+    bottom: max(12px, env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+  }
+
+  /* Interaction prompts sit above the joystick, not on top of it */
+  #interact-prompt { bottom: 52%; font-size: 0.75rem; }
+  #hide-hint       { bottom: 52%; font-size: 0.75rem; }
+
+  /* The joystick and the buttons respect the notch and home bar */
+  .joy-zone {
+    padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+    padding-left: max(8px, env(safe-area-inset-left, 0px));
+  }
+  .joy-base { width: 96px; height: 96px; }
+  .joy-knob { width: 42px; height: 42px; }
+}
+
+/* Keyboard wording on PC, touch wording when body.touch-ui is set */
+body.touch-ui .kb-only { display: none; }
+body:not(.touch-ui) .touch-only { display: none; }
+.pad-only { display: none; }
+body.pad-on:not(.touch-ui) .pad-only { display: inline; }
+body.pad-on:not(.touch-ui) .kb-only { display: none; }
+
+/* ==================== CALM HINT (Prey at a heart monitor) ==================== */
+#calm-hint {
+  position: fixed;
+  bottom: 24%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: #9fe8ff;
+  letter-spacing: 3px;
+  text-align: center;
+  text-shadow: 0 0 8px rgba(159, 232, 255, 0.5);
+  pointer-events: none;
+  z-index: 55;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+#calm-hint.visible { opacity: 1; }
+.calm-bar {
+  width: 220px;
+  height: 6px;
+  margin: 8px auto 0;
+  border: 1px solid rgba(159, 232, 255, 0.5);
+  background: rgba(0, 0, 0, 0.5);
+}
+.calm-fill { height: 100%; width: 0; background: #9fe8ff; }
+.calm-count { margin-top: 4px; font-size: 0.75rem; opacity: 0.8; }
+
+/* ==================== LOADING BAR (over everything) ==================== */
+/* Positioned absolutely, so it centres whatever display value main.js sets */
+#loading-bar {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  background: radial-gradient(ellipse at 50% 30%, #1a0008 0%, #000 100%);
+}
+
+.load-box {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(420px, 90vw);
+  padding: 22px 24px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  box-shadow: 0 0 40px rgba(255, 0, 60, 0.15);
+}
+
+.load-text {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  letter-spacing: 3px;
+  color: #bbb;
+  margin-bottom: 12px;
+  text-transform: uppercase;
+}
+
+#loading-pct {
+  color: var(--cyan);
+  text-shadow: 0 0 8px rgba(0, 255, 204, 0.5);
+}
+
+.load-track {
+  width: 100%;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+#load-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #cc0030, var(--cyan));
+  box-shadow: 0 0 10px rgba(0, 255, 204, 0.5);
+  transition: width 0.3s ease-out;
+}
+
+/* ==================== CREDITS PANEL ==================== */
+#credits-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(12px, env(safe-area-inset-top, 0px)) 12px max(12px, env(safe-area-inset-bottom, 0px));
+  background: rgba(0, 0, 0, 0.88);
+}
+
+#credits-panel.hidden { display: none; }
+
+.credits-box {
+  width: min(540px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: clamp(16px, 4vh, 28px) clamp(16px, 4vw, 28px);
+  background: rgba(4, 0, 10, 0.97);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  box-shadow: 0 0 60px rgba(0, 0, 0, 0.9), 0 0 28px rgba(255, 0, 60, 0.1);
+  text-align: left;
+}
+
+.credits-title {
+  font-family: var(--font-horror);
+  font-weight: normal;
+  font-size: 2.2rem;
+  letter-spacing: 4px;
+  color: var(--red);
+  text-align: center;
+  text-shadow: 0 0 16px rgba(255, 0, 60, 0.5);
+  margin-bottom: 8px;
+}
+
+.credits-intro {
+  font-size: 0.7rem;
+  line-height: 1.6;
+  color: #888;
+  letter-spacing: 1px;
+  margin-bottom: 16px;
+}
+
+.credits-box a {
+  color: var(--cyan);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  padding: 10px 0;
+  display: inline-block;
+  min-height: 44px;
+  line-height: 24px;
+}
+
+.credits-list {
+  list-style: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.credits-list li {
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.credit-name {
+  font-size: 0.9rem;
+  letter-spacing: 1px;
+  color: #ddd;
+}
+
+.credit-by {
+  font-size: 0.72rem;
+  color: #999;
+  letter-spacing: 1px;
+  margin-top: 2px;
+}
+
+.credit-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+  margin-top: 2px;
+}
+
+.credit-links a {
+  font-size: 0.7rem;
+  letter-spacing: 1px;
+}
+
+.credit-note {
+  font-size: 0.62rem;
+  color: #666;
+  letter-spacing: 1px;
+  margin-top: 2px;
+}
+
+.credit-close {
+  display: block;
+  width: 100%;
+  margin-top: 18px;
+}
+
+/* ==================== REDUCED MOTION (site-wide) ==================== */
+@media (prefers-reduced-motion: reduce) {
+  .glitch-title,
+  .timer-panic,
+  #phase-wrap.active .meter-label,
+  .hp-hearts.hp-critical,
+  #extraction-arrow,
+  #mic-indicator,
+  #game-canvas.phase-active {
+    animation: none !important;
+  }
+  #game-canvas.phase-active { filter: hue-rotate(180deg) saturate(1.2) !important; }
+  #voice-panic-pulse { transition-duration: 0.6s; }
+}
+
+/* How-to-play on phones: bigger text, tighter spacing so the whole list fits in landscape */
+@media (max-width: 900px) {
+  #controls-intro-box { padding: 18px 20px; width: 94%; }
+  #ci-role { font-size: 1.6rem; margin-bottom: 4px; }
+  #ci-objective { font-size: 0.72rem; margin-bottom: 10px; padding-bottom: 8px; }
+  .ci-section-label { font-size: 0.66rem; margin-top: 10px; margin-bottom: 4px; color: #666; }
+  .ci-row { padding: 2px 0; }
+  .ci-key { font-size: 0.76rem; padding: 3px 8px; }
+  .ci-action { font-size: 0.76rem; color: #ddd; }
+  .ci-ability-row { padding: 4px 0; }
+  .ci-ability-name { font-size: 0.8rem; }
+  .ci-ability-desc { font-size: 0.72rem; color: #888; line-height: 1.4; }
+  #ci-footer { margin-top: 10px; padding-top: 8px; }
+  #ci-countdown { font-size: 0.8rem; color: #888; }
+  #ci-cdown { font-size: 1.2rem; }
+  #ci-skip { font-size: 0.68rem; color: #777; margin-top: 4px; }
+}
+
+@media (max-height: 500px) {
+  #controls-intro-box { padding: 12px 18px; }
+  #ci-role { font-size: 1.3rem; }
+  #ci-objective { margin-bottom: 6px; padding-bottom: 6px; }
+  .ci-section-label { margin-top: 6px; }
+  .ci-row { padding: 1px 0; }
+}
+
+/* Narrow portrait phones (360-400 px wide): corners are full, so the fear graph goes bottom-centre
+   between the joystick and the buttons, and the mic indicator sits under the top-right status */
+@media (pointer: coarse) and (max-width: 400px) and (orientation: portrait) {
+  #fear-panel {
+    top: auto;
+    bottom: max(12px, env(safe-area-inset-bottom, 0px));
+    left: 50%;
+    transform: translateX(-50%);
+    width: 78px;
+  }
+  #fear-graph { width: 78px; height: 24px; }
+  #hud-bpm { font-size: 0.55rem; white-space: nowrap; }
+  #mic-indicator {
+    top: calc(max(8px, env(safe-area-inset-top, 0px)) + 76px);
+    bottom: auto;
+    left: auto;
+    right: max(8px, env(safe-area-inset-right, 0px));
+    transform: none;
+  }
+}
+
+/* Hold bar on touch devices: above the joystick and the thumb buttons (the DASH row is the highest, about 202 px from the bottom) */
+@media (pointer: coarse) {
+  #extraction-hud { bottom: 216px; }
+}
+/* Portrait tip in the lobby, once per device */
+#rotate-hint {
+  position: fixed;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 92vw;
+  padding: 10px 14px;
+  background: rgba(0, 0, 0, 0.88);
+  border: 1px solid rgba(0, 255, 204, 0.6);
+  color: #ddd;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+/* Landscape phones: the hold bar sits between the crosshair (about 177-197 px) and the controls (about 239 px) */
+@media (pointer: coarse) and (max-height: 500px) {
+  #extraction-hud { bottom: 146px; }
+  /* The arrow moves up, so it stays clear of the top-centre fear graph; the fear panel does not move */
+  #extraction-arrow { margin-top: -60px; }
+}
+
+/* ---- help overlay (src/infoOverlay.js): dark but see-through, the timer stays visible ---- */
+#info-btn {
+  display: none;   /* touch only: see the pointer rule below */
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 1.1rem;
+  z-index: 150;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#info-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 180;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.6);
+  padding: 8px;
+}
+#info-overlay.hidden { display: none; }
+.info-box {
+  width: min(640px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: rgba(5, 0, 10, 0.92);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  color: #ddd;
+}
+.info-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.info-tabs button { min-height: 44px; min-width: 44px; margin-right: 6px; padding: 0 12px; background: transparent; color: #aaa; border: 1px solid #444; font-family: inherit; }
+.info-tabs button.on { color: #fff; border-color: var(--cyan); }
+.info-close { min-height: 44px; min-width: 44px; background: transparent; color: #fff; border: 1px solid #444; font-size: 1.3rem; }
+.info-body { overflow-y: auto; padding: 8px 14px; min-height: 0; font-size: 0.85rem; line-height: 1.45; }
+.info-body h3 { font-size: 0.8rem; letter-spacing: 2px; color: var(--cyan); margin: 10px 0 4px; }
+.info-body ul { margin: 0; padding-left: 18px; }
+.info-body li { margin-bottom: 4px; }
+.info-foot { margin: 0; padding: 6px 10px; font-size: 0.7rem; color: #888; border-top: 1px solid var(--border); }
+#ci-help { margin-top: 8px; font-size: 0.75rem; color: var(--cyan); }
+
+/* ==================== MINIMAP ==================== */
+#minimap { width: 150px; margin-top: 8px; pointer-events: none; opacity: 0.88; }
+#minimap.mm-off { display: none; }
+#minimap .mm-plan { position: relative; width: 100%; background: rgba(4, 8, 10, 0.72); }
+#minimap canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#minimap .mm-me { position: absolute; left: -5px; top: -7px; width: 10px; height: 14px; background: #fff; clip-path: polygon(50% 0, 100% 100%, 50% 75%, 0 100%); transition: transform 0.1s linear; }
+#minimap .mm-room { margin-top: 3px; font-size: 0.68rem; letter-spacing: 0; color: #cfd9dd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 900px), (max-height: 500px) { #minimap { width: 104px; margin-top: 4px; } #minimap .mm-room { font-size: 0.6rem; } }
+@media (prefers-reduced-motion: reduce) { #minimap .mm-me { transition: none; } }
+
+/* the help button is for touch; on PC a small hint sits bottom right, clear of the top-right HUD (FEAR, VOICE) */
+@media (pointer: coarse) { #info-btn { display: flex; align-items: center; justify-content: center; } }
+#info-hint {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 70;
+  padding: 2px 8px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #aab;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  pointer-events: none;
+}
+@media (pointer: coarse) { #info-hint { display: none; } }
+
+/* the heartbeat setting in the help overlay: three buttons, each 44 px or more */
+.info-heart { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 4px; }
+.info-heart span { font-size: 0.8rem; letter-spacing: 1px; color: #aab; margin-right: 6px; }
+.info-heart button { min-height: 44px; min-width: 64px; padding: 0 12px; background: transparent; color: #ddd; border: 1px solid #555; font: inherit; cursor: pointer; }
+.info-heart button.on { border-color: #d33; color: #fff; }
+
+/* the floor under you, under the room name on the map */
+.mm-room[data-floor]:not([data-floor=""])::after { content: attr(data-floor); display: block; font-size: 0.85em; color: #8fd3a8; letter-spacing: 0.06em; }
+.mm-room.mm-loud::after { color: #ffb35c !important; }
