@@ -5,6 +5,12 @@ import { handGeometry } from './figures.js'
 // Share of its own light for the hunter's gun and flashlight: a dim, faint body in the dark (the room is not lit by it)
 const VM_EMISSIVE = 0.25
 
+// The gun and hands reach further than the player's own radius, so a door or wall right in front would cover them.
+// They are drawn into the nearest slice of the depth range: always in front of the room, still right among themselves.
+const VM_DEPTH = 0.1
+const nearDepth = (renderer) => renderer.getContext().depthRange(0, VM_DEPTH)
+const fullDepth = (renderer) => renderer.getContext().depthRange(0, 1)
+
 export class Viewmodel {
     constructor(camera, role) {
         this.camera = camera
@@ -27,6 +33,7 @@ export class Viewmodel {
 
         // Position the viewmodel group in front of camera
         this.group.position.set(0.35, -0.35, -0.55)
+        this.group.traverse((o) => { if (o.isMesh) { o.onBeforeRender = nearDepth; o.onAfterRender = fullDepth } })
         camera.add(this.group)
     }
 

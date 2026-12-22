@@ -778,6 +778,9 @@ body::after {
   color: var(--cyan);
   letter-spacing: 3px;
   text-shadow: 0 0 8px rgba(0, 255, 204, 0.5);
+  padding: 6px 12px;
+  background: rgba(0, 0, 0, 0.72); /* readable over a lit door */
+  text-align: center;
   pointer-events: none;
   z-index: 55;
   opacity: 0;
@@ -1542,7 +1545,7 @@ body.touch-ui #controls-intro * {
 
   /* Interaction prompts sit above the joystick, not on top of it */
   #interact-prompt { bottom: 52%; font-size: 0.75rem; }
-  #hide-hint       { bottom: 52%; font-size: 0.75rem; }
+  #hide-hint       { bottom: calc(52% + 40px); font-size: 0.75rem; } /* above the door hint: both can show */
 
   /* The joystick and the buttons respect the notch and home bar */
   .joy-zone {

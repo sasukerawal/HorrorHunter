@@ -35,7 +35,6 @@
 - "VOICE: NO MIC" shows in red before the first talk press
 - Not tested: a real phone, real people, players on different home networks (voice then needs a TURN server or uses the slower way through the server)
 
-- Small: the hunter's gun slips inside a door when pressed against it; the "open door" hint is hard to read on a lit door
 - Render did not deploy by itself after a push (all earlier deploys were manual). Check it after each push
 
 ## Next
@@ -110,3 +109,4 @@ Four character models make up almost all of the download.
 | 2026-12-22 | Five problems fixed, each by its own agent, then reviewed: voice link, shots, clock after a reload, play again, and a fault in the movement test itself. The testers were stopped on the user's request and the last problems were fixed without agents |
 | 2026-12-22 | New game pushed to `main` on the user's request |
 | 2026-12-22 | **The new game is live** on Vercel and Render, with `ALLOWED_ORIGINS` and `TRUST_PROXY` set. Checked on the live site with two browsers: room, match, reload, three hits count, other websites are refused |
+| 2026-12-22 | Gun and hands are drawn in front of a door or wall; the door hint has a dark background, shows whenever E reaches the door (2.5 m), and no longer covers the locker hint on phones |

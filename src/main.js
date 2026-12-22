@@ -1262,13 +1262,14 @@ function gameLoop(ts = 0) {
     if (systemTimers.prompt >= 0.12 && player) {
         systemTimers.prompt = 0
         if (interactPromptEl) {
-            // only a door within reach and in front of the view counts (about 37 degrees either side)
-            const viewDir = engine.camera.getWorldDirection(doorPromptDir)
+            // the reach of E (2.5 m), and in front of the view (about 37 degrees either side, level) or right beside the player
+            const viewDir = engine.camera.getWorldDirection(doorPromptDir).setY(0).normalize()
             let nearDoor = false
             for (const door of engine.doors) {
-                door.mesh.getWorldPosition(doorPromptPos)
-                const toDoor = doorPromptPos.clone().sub(player.position)
-                if (toDoor.length() < 3 && toDoor.normalize().dot(viewDir) > 0.8) { nearDoor = true; break }
+                const dist = player.position.distanceTo(door.position)
+                if (dist >= 2.5) continue
+                const toDoor = doorPromptPos.copy(door.position).sub(player.position).setY(0)
+                if (toDoor.length() < 1 || toDoor.normalize().dot(viewDir) > 0.8) { nearDoor = true; break }
             }
             interactPromptEl.classList.toggle('visible', nearDoor && !player.isHiding)
         }
