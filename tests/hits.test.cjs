@@ -14,7 +14,7 @@ const PREY_V = 5, HUNTER_V = 3
 function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 } }
 
 // one shot; returns true when the server counts it
-function shot({ up, down, r, old = false, off = 0, claim = true, phasedAgo = null }) {
+function shot({ up, down, r, old = false, off = 0, claim = true, phasedAgo = null, stop }) {
     const m = new Match({ map, players: ['h', 'p', 'q'], hunterId: 'h', seed: 3 })
     m.start(T0)
     const h = m.players.get('h'), p = m.players.get('p'), q = m.players.get('q')
@@ -36,6 +36,7 @@ function shot({ up, down, r, old = false, off = 0, claim = true, phasedAgo = nul
     const L = Math.hypot(...v)
     const msg = { dx: v[0] / L, dy: v[1] / L, dz: v[2] / L }
     if (!old) Object.assign(msg, { at: seenAt }, claim ? { target: 'p' } : {})
+    if (stop !== undefined) msg.stop = stop
     return m.fire('h', msg, arrives).some((e) => e.type === 'netHit')
 }
 const rate = (o) => { const r = rng(7); let n = 0; for (let i = 0; i < 300; i++) if (shot({ ...o, r, off: (r() - 0.5) * 0.7 })) n++; return n / 3 }
@@ -55,4 +56,30 @@ test('phasing: begun after the picture the hunter saw = hit, visible in that pic
     const r = rng(5)
     assert.equal(shot({ up: 50, down: 50, r, phasedAgo: 40 }), true)
     assert.equal(shot({ up: 50, down: 50, r, phasedAgo: 260 }), false)
+})
+test('furniture in front of the prey stops the net, furniture behind it does not', () => {
+    const r = rng(9)
+    assert.equal(shot({ up: 50, down: 50, r, claim: false, stop: 3 }), false)
+    assert.equal(shot({ up: 50, down: 50, r, claim: false, stop: 12 }), true)
+})
+// a prey that turns while a message is late is drawn beside its real path: the drawn place counts, within what it walked
+function turned({ seenOff, still = false }) {
+    const m = new Match({ map, players: ['h', 'p', 'q'], hunterId: 'h', seed: 3 })
+    m.start(T0)
+    const h = m.players.get('h'), p = m.players.get('p'), q = m.players.get('q')
+    const at = T0 + 2000
+    const set = (o, x, z) => { o.x = x; o.z = z; o.room = roomAt(map, x, z, 0.05) }
+    q.x = 500; q.z = 500; q.history = [{ t: T0, x: 500, z: 500 }]
+    const zAt = (t) => still ? -9 : -9 - Math.abs(t - at + 80) / 1000 * PREY_V   // runs one way, turns 80 ms before the picture
+    p.history = []
+    for (let t = at - 800; t <= at + 100; t += 50) p.history.push({ t, x: -2, z: zAt(t), lift: 0 })
+    set(p, -2, zAt(at + 100)); set(h, -8, -9)
+    const seenZ = zAt(at) + seenOff
+    const v = [6, 0.45 - 1.7, seenZ + 9], L = Math.hypot(...v)
+    return m.fire('h', { dx: v[0] / L, dy: v[1] / L, dz: v[2] / L, at, target: 'p', seenX: -2, seenZ, seenLift: 0 }, at + 100).some((e) => e.type === 'netHit')
+}
+test('a prey that turns while a message is late: the shot on the drawn body counts, up to what it walked', () => {
+    assert.equal(turned({ seenOff: 0.85 }), true)
+    assert.equal(turned({ seenOff: 1.6 }), false, 'never further than 1 m')
+    assert.equal(turned({ seenOff: 0.85, still: true }), false, 'a prey that stands still gives no room')
 })

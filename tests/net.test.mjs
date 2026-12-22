@@ -131,7 +131,8 @@ async function observe(w, walkerPid, observerIdx, { profile, seconds, onTick }) 
     const frameTimer = setInterval(() => {
         const t = Date.now()
         const pose = obs.peerPose(walkerPid, t)
-        if (pose) frames.push({ t, x: pose.x, z: pose.z, phasing: pose.phasing, mode: pose.mode })
+        // the delay this frame was drawn with: it ramps up when the connection is bunched, so read it per frame
+        if (pose) frames.push({ t, x: pose.x, z: pose.z, phasing: pose.phasing, mode: pose.mode, rd: obs.renderDelay(walkerPid) })
     }, 16)
     const { truth } = await drive(w, { walkerIdx: 1 - observerIdx, profile, seconds, onTick })
     clearInterval(frameTimer)
@@ -141,7 +142,7 @@ async function observe(w, walkerPid, observerIdx, { profile, seconds, onTick }) 
     const jumps = []
     for (let i = 0; i < frames.length; i++) {
         const f = frames[i]
-        const rt = obs.serverNow(f.t) - obs.renderDelay(walkerPid)
+        const rt = obs.serverNow(f.t) - f.rd
         const tr = truthAt(truth, rt)
         if (tr && f.mode === 'interp') errors.push(Math.hypot(f.x - tr.x, f.z - tr.z))
         if (i > 0) jumps.push(Math.hypot(f.x - frames[i - 1].x, f.z - frames[i - 1].z))

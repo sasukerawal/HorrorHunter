@@ -337,12 +337,13 @@ export class HUD {
         this.extractArrowEl.style.transform = `translate(-50%, -50%) rotate(${rel}rad)`
     }
 
-    setHideHint(visible, isHiding) {
+    setHideHint(visible, isHiding, role = 'prey') {
         if (!this.hideHintEl) return
         if (!visible && !isHiding) { this.hideHintEl.classList.remove('visible'); return }
         this.hideHintEl.classList.add('visible')
         this.hideHintEl.textContent = isHiding
             ? this._hint('[E] EXIT LOCKER', 'TAP E · EXIT LOCKER')
+            : role === 'hunter' ? this._hint('[E] SEARCH LOCKER', 'TAP E · SEARCH LOCKER')
             : this._hint('[E] HIDE IN LOCKER', 'TAP E · HIDE IN LOCKER')
     }
 
@@ -351,26 +352,30 @@ export class HUD {
         return null
     }
 
-    update(dt, fearLevel, bpm) {
+    /** Match clock: seconds left, or null while the server's start is not known ('--:--', never a made-up time). Set from the server every frame (main.js syncServerHud). */
+    setClock(seconds) {
+        this.timeLeft = seconds === null ? this.totalTime : seconds
+        if (!this.timerEl) return
+        const stamp = seconds === null ? -1 : Math.floor(seconds)   // only touch the DOM when the displayed second changes
+        if (stamp === this._lastTimerStamp) return
+        this._lastTimerStamp = stamp
+        if (seconds === null) { this.timerEl.textContent = '--:--'; this.timerEl.style.color = ''; return }
+        const minutes = Math.floor(seconds / 60)
+        const secs = Math.floor(seconds % 60)
+        this.timerEl.textContent = `${minutes}:${secs.toString().padStart(2, '0')}`
+        this.timerEl.style.color = seconds < 30 ? '#ff0000' : ''
+    }
+
+    /** Heart rate readout: a number, or '--' when there is no reading. Same guard as before. */
+    setBpm(bpm) {
+        if (!this.bpmEl || bpm === this._lastBpmShown) return
+        this._lastBpmShown = bpm
+        this.bpmEl.textContent = `♥ ${bpm} BPM`
+    }
+
+    update(dt, fearLevel) {
         if (!this.running) return
 
-        // Timer countdown — only touch the DOM when the displayed second changes
-        this.timeLeft -= dt
-        if (this.timeLeft < 0) this.timeLeft = 0
-        const minutes = Math.floor(this.timeLeft / 60)
-        const seconds = Math.floor(this.timeLeft % 60)
-        const stamp   = minutes * 60 + seconds
-        if (this.timerEl && stamp !== this._lastTimerStamp) {
-            this._lastTimerStamp = stamp
-            this.timerEl.textContent = `${minutes}:${seconds.toString().padStart(2, '0')}`
-            if (this.timeLeft < 30) this.timerEl.style.color = '#ff0000'
-        }
-
-        // BPM display — same guard
-        if (this.bpmEl && bpm !== this._lastBpmShown) {
-            this._lastBpmShown = bpm
-            this.bpmEl.textContent = `♥ ${bpm} BPM`
-        }
         if (this.debugBpmDisplay && this.debugSlider && this.debugSlider.value !== this._lastDebugBpm) {
             this._lastDebugBpm = this.debugSlider.value
             this.debugBpmDisplay.textContent = this.debugSlider.value

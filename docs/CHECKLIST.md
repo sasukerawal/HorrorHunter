@@ -146,5 +146,8 @@ Ticked items in Phases 1 to 3 are proven by a test **in the test copy** (2026-12
 - [x] Calmer heart, with full / quiet / off
 - [x] Loud and quiet floors
 - [x] Better-timed scares
-- [ ] Hits proven with two real browsers and delay
-- [ ] Voice link forms every time
+- [x] Hits proven with two real browsers and delay
+- [x] Voice link forms every time (two browsers on one PC)
+- [x] Clock right after a reload
+- [x] Play again leads everyone back to the room
+- [ ] Voice between different home networks

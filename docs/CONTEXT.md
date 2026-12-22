@@ -211,3 +211,15 @@ Mechanics ([full guide](../wip/research-mechanics.md)):
 - **Scares** (`src/scareDirector.js`): a small scare comes only after 22 to 45 calm seconds. First the background sound fades for 2.5 s, then a noise comes from close behind; every second one also dips the lamps. None in a chase, with high fear, in the first 20 s, or for 25 s after a hit or the big jump scare. It changes no rules.
 - The page takes the server time from the least-delayed message. A separate ping clock is wrong for drawing: it runs ahead by the travel time.
 - `docs/SECURITY.md` and `wip/` stay on the PC and are not in the public repo.
+
+## Fixes and rules, 2026-12-22 (second part)
+
+- **Voice link:** the player with the lower player id makes the offer. Before, one side compared a socket id with a player id, so half the pairs had no offer. A microphone added later arrives as a track without a stream, and must still be played.
+- **Voice through the server** starts at once while there is no direct link, and stops when the link is up. Transport and volume run on their own timer, also during the controls screen.
+- **First voice connection:** `voice.prepare()` makes and closes one in the lobby, because the first takes 1.0 to 1.4 s in Chrome and later ones 1 ms.
+- **Shots:** the page uses the server's shape for the prey (0.45 m around, 0.855 m high; keep both equal). Walls and closed doors stop the net on both sides. The server does not know the furniture, so the page sends `stop`, the distance where furniture stopped the net. It can only shorten a shot.
+- **A prey that turns while a message is late** is drawn beside its real path. The page sends where it drew the prey, and the server accepts that only as far away as the prey walked in the last 250 ms, 1 m at most, and never through a wall.
+- **HUD values** come from the server state every frame (`syncServerHud`), and show `--` until they are known.
+- **Play again:** after a match a player counts only when back in the room. START never includes someone still on the results screen. Such a player keeps the place for 3 minutes; a closed page for 20 s.
+- **Shader programs** must be compiled for the buffer the match draws into and with all lights present (`Engine.compileAll`). Compiling for the screen does not cover the effects buffer.
+- **Movement test:** compare each frame with the delay it was drawn with. The old test used the last delay for all frames and reported up to 1.3 m of error that was not there.

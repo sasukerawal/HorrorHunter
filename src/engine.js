@@ -381,7 +381,17 @@ export class Engine {
     async compileAll() {
         const hidden = []
         this.scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true } })
-        try { await this.renderer.compileAsync(this.scene, this.camera) } finally { for (const o of hidden) o.visible = false }
+        // for the target the match draws into (the effects buffer, or the screen): a program for the other one is no use
+        this.fx?.warm?.()
+        const back = this.renderer.getRenderTarget()
+        try {
+            this.renderer.setRenderTarget(this.fx?.target?.() ?? null)
+            const done = this.renderer.compileAsync(this.scene, this.camera)
+            this.renderer.setRenderTarget(null)
+            if (!this._lowspec && this.volumetric?.fxScene) this.renderer.compile(this.volumetric.fxScene, this.camera)
+            this.renderer.setRenderTarget(back)
+            await done
+        } finally { for (const o of hidden) o.visible = false }
     }
 
     _addDustMotes() {

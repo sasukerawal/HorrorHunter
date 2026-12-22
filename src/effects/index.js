@@ -132,6 +132,8 @@ export function createEffects({ scene, camera, renderer, quality = 'high', reduc
             return post.render(s, c)
         },
 
+        target() { return enabled.post && q !== 'low' ? post.target() : null },
+
         // Compiles every program now (visible objects only), so the first use does not stutter.
         // Async compile (compileAsync when available) so the first use of an effect does not stutter.
         warmup() {

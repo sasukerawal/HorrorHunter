@@ -182,6 +182,8 @@ export function createFinalPass(ctx, heartUniforms, pulseUniforms) {
                 }
             }
         },
+        // What the game renders into: programs differ by target, so Engine.compileAll compiles for this one
+        target() { if (mode !== 'shader' || !enabled) return null; ensureRT(); return rt },
         // Compiles the scene for the target the game renders into (the half-float target, or the screen on low).
         // Programs differ by target colour space, so a compile on the screen does not cover the game.
         warm(scene, camera) {

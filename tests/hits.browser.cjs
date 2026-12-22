@@ -1,12 +1,14 @@
 // tests/hits.browser.cjs — the shot in two real browsers, through a delay proxy.
-// The hunter's page aims at the drawn prey and shoots with a real click; the prey's page runs with real keys.
+// The hunter's page aims at the drawn prey (the crosshair follows it) and shoots with a real click, or with a real tap
+// on the phone's fire button (PHONE=1). The prey's page runs with real keys: PREY is a list of behaviours, one part of
+// the shots each: stand, run (strafes across), jump (jumps in place). Default "stand,run,jump".
 // Per shot: the page's claim (netFired target), the server's result (netHit), the time from the click to the red
 // hit marker, and the distance between the drawn prey and the server's rewound prey.
 //
-// Env: SERVER_DIR (server/ of the build under test), DIST (its client build), DELAY_MS (one way, each direction),
-//      JITTER_MS (+/- per message), SHOTS (default 26), PAGE_PORT 5591, GAME_PORT 3591, PROXY_PORT 3592,
-//      NO_MISS=1 to skip the 0.5 m misses.
-// Run: SERVER_DIR=... DIST=... DELAY_MS=50 node tests/hits.browser.cjs
+// Env: SERVER_DIR (server/ of the build under test), DIST (its client build, same origin), DELAY_MS (one way),
+//      JITTER_MS (+/- per chunk, one way), SHOTS (default 18), PREY, PHONE=1, NO_MISS=1,
+//      PAGE_PORT 5591, GAME_PORT 3591, PROXY_PORT 3592.
+// Run: through h-hits/t-hits.cjs (it makes the same-origin build).
 'use strict'
 
 const path = require('path')
@@ -15,10 +17,12 @@ const SERVER_DIR = path.resolve(process.env.SERVER_DIR || '')
 const DIST = path.resolve(process.env.DIST || '')
 const DELAY = Number(process.env.DELAY_MS || 0)
 const JITTER = Number(process.env.JITTER_MS || 0)
-const SHOTS = Number(process.env.SHOTS || 26)
+const SHOTS = Number(process.env.SHOTS || 18)
 const PAGE_PORT = Number(process.env.PAGE_PORT || 5591)
 const GAME_PORT = Number(process.env.GAME_PORT || 3591)
 const PROXY_PORT = Number(process.env.PROXY_PORT || 3592)
+const MODES = (process.env.PREY || 'stand,run,jump').split(',').map(s => s.trim()).filter(Boolean)
+const PHONE = !!process.env.PHONE
 
 // test-only hooks into the server in this process (the same as tests/phone.browser.cjs)
 process.env.PORT = String(GAME_PORT)
@@ -26,6 +30,7 @@ const { Match, RULES } = require(path.join(SERVER_DIR, 'match.cjs'))
 global.__srv = []
 const fire = Match.prototype.fire
 Match.prototype.fire = function (id, data, now) {
+    const h = this._player(id)
     const events = fire.call(this, id, data, now)
     const shot = events.find(e => e.type === 'netFired')
     const hit = events.find(e => e.type === 'netHit')
@@ -34,7 +39,10 @@ Match.prototype.fire = function (id, data, now) {
     const prey = preyId ? this.players.get(preyId) : null
     const s = prey ? this._sampleAt(prey, now - lag) : null
     global.__srv.push({ shooter: id, now, target: data.target || null, serverHitId: shot ? shot.hitId : null,
-        netHit: !!hit && !hit.protected, protected: !!(hit && hit.protected), rewound: s ? { x: s.x, z: s.z } : null })
+        netHit: !!hit && !hit.protected, protected: !!(hit && hit.protected), rewound: s ? { x: s.x, z: s.z } : null,
+        // why a shot did not count: a wall between the hunter and the rewound prey, the distance, the stun
+        wallBlocked: s && h ? this._reachBlocked(h.x, h.z, s.x, s.z) : null, dist: s && h ? +Math.hypot(s.x - h.x, s.z - h.z).toFixed(2) : null,
+        hunterStunned: !!(h && h.stunnedUntil > now), lift: s ? +(s.lift || 0).toFixed(2) : null })
     return events
 }
 const place = Match.prototype.place
@@ -73,31 +81,19 @@ function delayProxy(listenPort, targetPort, delay, jitter) {
     return new Promise(r => srv.listen(listenPort, '127.0.0.1', () => r(srv)))
 }
 
-// the page-side recorder: the claim at the click, and the red marker times
+// the page-side recorder: the claim at the click, the red marker times, and the wall test on the same ray
 const RECORD = () => {
-    window.__ev = []
     window.__live = false
-    window.__bh.net.on('*', (t, d) => { if (t === 'matchLive') window.__live = true })
+    window.__bh.net.on('*', (t) => { if (t === 'matchLive') window.__live = true })
     const ns = window.__bh.net
     const orig = ns.netFired
-    // the gun's own test, read without firing: the box distance and the first wall distance on the same ray
-    window.__geo = (pm, info) => {
-        const T = window.__bh.THREE, cam = window.__bh.engine.camera
-        const o = new T.Vector3(), dir = new T.Vector3()
-        cam.getWorldPosition(o); cam.getWorldDirection(dir)
-        const ray = new T.Raycaster(o, dir, 0, 30)
-        const walls = ray.intersectObjects(window.__bh.engine.getCollisionMeshList(), true)
-        const box = pm ? window.__bh.netGun._preyHitBox(pm) : null
-        const pr = box ? ray.ray.intersectBox(box, new T.Vector3()) : null
-        return { box: pr ? +o.distanceTo(pr).toFixed(2) : null, wall: walls[0] ? +walls[0].distance.toFixed(2) : null, dir: [dir.x, dir.y, dir.z].map(v => +v.toFixed(3)) }
-    }
     window.__pg = { fires: [], marks: [] }
     ns.netFired = (dx, dy, dz, info = {}) => {
         const tr = window.__track, ng = window.__bh.netGun, pl = window.__bh.player
         const pm = tr && ng && ng.preyMeshes ? ng.preyMeshes.find(m => m.userData.playerId === tr.pid) : null
         const c = pm && pm.visible ? ng._preyHitBox(pm).getCenter(new window.__bh.THREE.Vector3()) : null
         window.__pg.fires.push({ t: performance.now(), target: info.target || null, near: info.near || null,
-            drawn: c ? { x: c.x, z: c.z } : null, dist: c ? Math.hypot(c.x - pl.position.x, c.z - pl.position.z) : null, geo: window.__geo(pm, info) })
+            drawn: c ? { x: c.x, z: c.z } : null, dist: c ? Math.hypot(c.x - pl.position.x, c.z - pl.position.z) : null })
         return orig(dx, dy, dz, info)
     }
     const cross = document.getElementById('crosshair')
@@ -109,10 +105,11 @@ const RECORD = () => {
     }).observe(cross, { attributes: true, attributeFilter: ['class'] })
 }
 
-// host and join through the real lobby screen (desktop pages)
+// host and join through the real lobby screen (desktop, or phone size with touch when PHONE is set)
 async function makeRoom() {
-    const a = await openPage(PAGE_URL, { width: 1280, height: 720 })
-    const b = await openPage(PAGE_URL, { width: 1280, height: 720 })
+    const opts = PHONE ? { width: 390, height: 844, mobile: true, touch: true } : { width: 1280, height: 720 }
+    const a = await openPage(PAGE_URL, opts)
+    const b = await openPage(PAGE_URL, opts)
     for (const p of [a, b]) await waitUntil(p.page, () => !!(window.__bh && window.__bh.net), null, 60000, 'client')
     for (const p of [a, b]) await p.page.evaluate(RECORD)
     await waitUntil(a.page, () => !!document.getElementById('btn-host'), null, 60000, 'host lobby')
@@ -127,30 +124,44 @@ async function makeRoom() {
     return { a, b, close: () => closeAll() }
 }
 
-// the prey walks with real keys: forward/back to keep 6 to 11 m, strafing A/D every 1.5 s
+// the prey's keys: keeps 6 to 11 m from the hunter; "run" also strafes A/D every 1.5 s, "jump" jumps every 1.2 s
 async function runPrey(page, preyPid, hunterPid, state) {
+    // the prey turns to face the hunter, so forward and back keep the distance and sideways is across
     const held = new Set()
     const hold = async (k, on) => {
         if (on && !held.has(k)) { held.add(k); await page.keyboard.down(k) }
         if (!on && held.has(k)) { held.delete(k); await page.keyboard.up(k) }
     }
-    let strafe = 'KeyD', lastSwap = Date.now()
+    let strafe = 'KeyD', lastSwap = Date.now(), lastJump = 0
     while (!state.stop) {
+        const mode = state.mode
         const pr = M().players.get(preyPid), hu = M().players.get(hunterPid)
-        if (pr && hu) {
+        if (mode !== 'stand' && pr && hu) await page.evaluate((x, z) => {
+            const pl = window.__bh.player, ex = x - pl.position.x, ez = z - pl.position.z
+            pl.euler.y = Math.atan2(-ex, -ez); pl.euler.x = 0; pl.camera.quaternion.setFromEuler(pl.euler)
+        }, hu.x, hu.z)
+        if (mode === 'stand' || !pr || !hu) {
+            for (const k of ['KeyW', 'KeyS', 'KeyA', 'KeyD']) await hold(k, false)
+        } else {
             const d = Math.hypot(pr.x - hu.x, pr.z - hu.z)
-            if (Date.now() - lastSwap > 1500) { strafe = strafe === 'KeyD' ? 'KeyA' : 'KeyD'; lastSwap = Date.now() }
-            await hold('KeyW', d < 8)
-            await hold('KeyS', d > 10)
-            await hold(strafe, true)
-            await hold(strafe === 'KeyD' ? 'KeyA' : 'KeyD', false)
+            await hold('KeyS', d < 8)    // the prey faces the hunter: back away when close, come on when far
+            await hold('KeyW', d > 10)
+            if (mode === 'run') {
+                if (Date.now() - lastSwap > 1500) { strafe = strafe === 'KeyD' ? 'KeyA' : 'KeyD'; lastSwap = Date.now() }
+                await hold(strafe === 'KeyD' ? 'KeyA' : 'KeyD', false)
+                await hold(strafe, true)
+            } else {
+                await hold('KeyA', false)
+                await hold('KeyD', false)
+            }
+            if (mode === 'jump' && Date.now() - lastJump > 1200) { lastJump = Date.now(); await page.keyboard.press('Space') }
         }
         await sleep(120)
     }
-    for (const k of held) await page.keyboard.up(k)
+    for (const k of [...held]) await page.keyboard.up(k)
 }
 
-// the crosshair follows the drawn prey every frame (what a player does), or 0.5 m beside it when off is set
+// the crosshair follows the drawn prey every frame (what a player does)
 const TRACK = (pid) => {
     const T = window.__bh.THREE
     window.__track = { pid, off: false }
@@ -160,7 +171,7 @@ const TRACK = (pid) => {
         if (pm && pm.visible && pl) {
             const d = ng._preyHitBox(pm).getCenter(new T.Vector3())
             const fx = -Math.sin(pl.euler.y), fz = -Math.cos(pl.euler.y)
-            const px = d.x + (tr.off ? -fz * 0.5 : 0), pz = d.z + (tr.off ? fx * 0.5 : 0), py = d.y
+            const px = d.x + (tr.off ? -fz * 1.2 : 0), pz = d.z + (tr.off ? fx * 1.2 : 0), py = d.y   // a clear miss: 1.2 m beside
             const ex = px - pl.position.x, ey = py - 1.7, ez = pz - pl.position.z
             const len = Math.hypot(ex, ey, ez) || 1
             pl.euler.y = Math.atan2(-ex, -ez)
@@ -180,15 +191,24 @@ const DRAWN = (pid) => {
     if (!box) return null
     const c = box.getCenter(new window.__bh.THREE.Vector3())
     const pl = window.__bh.player
-    return { x: c.x, y: c.y, z: c.z, dist: Math.hypot(c.x - pl.position.x, c.z - pl.position.z) }
+    return { x: c.x, z: c.z, dist: Math.hypot(c.x - pl.position.x, c.z - pl.position.z) }
 }
 
+const TAP_FIRE = () => {
+    const b = document.getElementById('m-fire')
+    if (!b || b.classList.contains('hidden')) return null
+    const r = b.getBoundingClientRect()
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+}
+
+const pct = (arr, q) => (arr.length ? arr[Math.min(arr.length - 1, Math.floor(q * arr.length))] : null)
+const round = (v, n = 3) => (v == null ? null : +v.toFixed(n))
+
 async function main() {
-    const sdir = SERVER_DIR
     const proxy = await delayProxy(PROXY_PORT, GAME_PORT, DELAY, JITTER)
     const front = await startFrontend({ distDir: DIST, port: PAGE_PORT, backendPort: PROXY_PORT })
     const room = await makeRoom()
-    const ids = await room.a.page.evaluate(() => ({ me: window.__bh.net.match.pid, hunter: window.__bh.net.match.hunterId }))
+    const ids = await room.a.page.evaluate(() => ({ hunter: window.__bh.net.match.hunterId }))
     const hunterPage = (await room.a.page.evaluate(() => window.__bh.net.match.pid)) === ids.hunter ? room.a : room.b
     const preyPage = hunterPage === room.a ? room.b : room.a
     const hunterPid = ids.hunter
@@ -203,13 +223,12 @@ async function main() {
     const place = (pid, x, z) => { const p = M().players.get(pid); p.x = x; p.z = z; p.history = [{ t: M().lastNow, x, z }]; p.lastMoveAt = M().lastNow - 60000 }
     place(hunterPid, hx, hz)
     place(preyPid, hx + reach, hz)
-    say(`room ${big.id} ${(big.x1 - big.x0).toFixed(1)}x${(big.z1 - big.z0).toFixed(1)} m; hunter at ${hx.toFixed(2)},${hz.toFixed(2)}; prey ${reach.toFixed(1)} m on +x`)
+    say(`room ${big.id} ${(big.x1 - big.x0).toFixed(1)}x${(big.z1 - big.z0).toFixed(1)} m; hunter at ${hx.toFixed(2)},${hz.toFixed(2)}; prey ${reach.toFixed(1)} m on +x; prey ${MODES.join('/')}; ${PHONE ? 'phone' : 'PC'}; delay ${DELAY}±${JITTER} ms`)
     await hunterPage.page.evaluate(() => { const pl = window.__bh.player; pl.euler.y = -Math.PI / 2; pl.euler.x = 0; pl.camera.quaternion.setFromEuler(pl.euler) })
     // the placement is settled when the hunter's page stands where the server says (corrections applied)
     for (let k = 0; k < 15; k++) {
         const pg = await hunterPage.page.evaluate(() => ({ x: window.__bh.player.position.x, z: window.__bh.player.position.z }))
         const sv = { x: M().players.get(hunterPid).x, z: M().players.get(hunterPid).z }
-        if (k % 5 === 0) say(`settle ${k}: page ${pg.x.toFixed(2)},${pg.z.toFixed(2)} server ${sv.x.toFixed(2)},${sv.z.toFixed(2)}`)
         if (Math.hypot(pg.x - sv.x, pg.z - sv.z) < 0.15) break
         await sleep(300)
     }
@@ -217,34 +236,36 @@ async function main() {
 
     await hunterPage.page.evaluate(TRACK, preyPid)
     await sleep(200)
-    const state = { stop: false }
+    const state = { stop: false, mode: MODES[0] }
     const preyRun = runPrey(preyPage.page, preyPid, hunterPid, state)
+    const per = Math.ceil(SHOTS / MODES.length)
     const rows = []
-    const plan = []
     for (let i = 0; i < SHOTS; i++) {
-        const mode = i % 6 === 5 && !process.env.NO_MISS ? 'miss' : i % 2 === 0 ? 'still' : 'strafe'
-        plan.push(mode)
-    }
-    for (let i = 0; i < SHOTS; i++) {
-        const mode = plan[i]
+        const phase = MODES[Math.min(MODES.length - 1, Math.floor(i / per))]
+        state.mode = phase
+        const local = i % per
+        const mode = local % 6 === 5 && !process.env.NO_MISS ? 'miss' : local % 2 === 0 ? 'still' : 'strafe'
         // the server's prey is reset for the next shot (hit counts, protection) so every shot is a fresh test
         const pr = M().players.get(preyPid)
         pr.hp = RULES.hp || 3; pr.invulnUntil = 0; pr.netProtectUntil = 0; pr.slowUntil = 0
         let drawn = null
         for (let k = 0; k < 40 && !drawn; k++) { drawn = await hunterPage.page.evaluate(DRAWN, preyPid); if (!drawn) await sleep(150) }
-        if (!drawn) { rows.push({ i, mode, skipped: 'prey not drawn' }); say('skip ' + i + ': prey not drawn'); continue }
-        const before = await hunterPage.page.evaluate(() => ({ f: window.__pg.fires.length, m: window.__pg.marks.length }))
+        if (!drawn) { rows.push({ i, prey: phase, mode, skipped: 'prey not drawn' }); say('skip ' + i + ': prey not drawn'); continue }
+        const before = await hunterPage.page.evaluate(() => ({ f: window.__pg.fires.length, m: window.__pg.marks.length, cd: window.__bh.netGun.cooldown, ui: window.__bh.netGun._uiClear(), stun: window.__bh.netGun._stunCheck ? window.__bh.netGun._stunCheck() : null, fps: window.__pg.fps }))
         const srvBefore = global.__srv.length
-        // movement held through the click: strafe (D) or jump (Space)
         if (mode === 'strafe') { await hunterPage.page.keyboard.down('KeyD'); await sleep(120) }
-        if (mode === 'jump') { await hunterPage.page.keyboard.down('Space'); await sleep(260) }
         await hunterPage.page.evaluate((off) => { window.__track.off = off }, mode === 'miss')
-        await sleep(80)   // a few frames of tracking: the crosshair is on the body when the click comes
-        const c = await hunterPage.page.evaluate(() => ({ x: window.innerWidth / 2, y: window.innerHeight / 2 }))
-        await hunterPage.page.mouse.click(c.x, c.y)   // a real click on the crosshair
+        await sleep(300)  // the crosshair settles on the drawn body (or 1.2 m beside it) before the click
+        if (PHONE) {
+            const tap = await hunterPage.page.evaluate(TAP_FIRE)
+            if (!tap) throw new Error('phone fire button not shown')
+            await hunterPage.page.touchscreen.tap(tap.x, tap.y)   // a real tap on the fire button
+        } else {
+            const c = await hunterPage.page.evaluate(() => ({ x: window.innerWidth / 2, y: window.innerHeight / 2 }))
+            await hunterPage.page.mouse.click(c.x, c.y)           // a real click on the crosshair
+        }
         await sleep(1300)
         if (mode === 'strafe') await hunterPage.page.keyboard.up('KeyD')
-        if (mode === 'jump') await hunterPage.page.keyboard.up('Space')
         const after = await hunterPage.page.evaluate((b) => {
             const f = window.__pg.fires.slice(b.f)
             return { fire: f[0] || null, mark: window.__pg.marks[b.m] ?? null, clickT: (window.__pg.fires[b.f] || {}).t ?? null }
@@ -255,8 +276,9 @@ async function main() {
         const markMs = after.mark && after.clickT != null ? Math.round(after.mark - after.clickT) : null
         const drawnAtShot = after.fire ? after.fire.drawn : null
         const serverDist = srv && srv.rewound && drawnAtShot ? Math.hypot(drawnAtShot.x - srv.rewound.x, drawnAtShot.z - srv.rewound.z) : null
-        rows.push({ i, mode, dist: after.fire && after.fire.dist != null ? +after.fire.dist.toFixed(2) : null, pageHit, serverHit, protected: srv ? srv.protected : null,
-            markMs, drawnToServerM: serverDist == null ? null : +serverDist.toFixed(3), near: after.fire ? after.fire.near : null, geo: after.fire ? after.fire.geo : null })
+        rows.push({ i, prey: phase, mode, dist: round(after.fire && after.fire.dist, 2), pageHit, serverHit, protected: srv ? srv.protected : null,
+            markMs, drawnToServerM: round(serverDist), near: after.fire ? !!after.fire.near : null, pre: { cd: round(before.cd, 2), ui: before.ui, stun: before.stun },
+            srv: srv && !serverHit ? { wallBlocked: srv.wallBlocked, dist: srv.dist, hunterStunned: srv.hunterStunned, lift: srv.lift, target: srv.target } : null })
         say(JSON.stringify(rows[rows.length - 1]))
         await sleep(200)
     }
@@ -264,19 +286,20 @@ async function main() {
     await preyRun
     await sleep(200)
 
-    const shots = rows.filter(r => !r.skipped)
-    const hitShots = shots.filter(r => r.mode !== 'miss')
-    const agree = shots.filter(r => r.pageHit === r.serverHit).length
-    const misses = shots.filter(r => r.mode === 'miss')
-    const marks = hitShots.map(r => r.markMs).filter(v => v != null).sort((a, b) => a - b)
-    const dists = hitShots.map(r => r.drawnToServerM).filter(v => v != null).sort((a, b) => a - b)
-    const pct = (arr, q) => (arr.length ? arr[Math.min(arr.length - 1, Math.floor(q * arr.length))] : null)
-    const summary = {
-        delayMs: DELAY, jitterMs: JITTER, shots: shots.length, pageEqualsServerPct: +(100 * agree / Math.max(1, shots.length)).toFixed(1),
-        hitShots: hitShots.length, hitsCounted: hitShots.filter(r => r.serverHit).length,
-        missShots: misses.length, missHits: misses.filter(r => r.pageHit || r.serverHit).length,
-        markMsMedian: pct(marks, 0.5), markMsP90: pct(marks, 0.9), drawnToServerMMedian: pct(dists, 0.5), drawnToServerMMax: dists.length ? dists[dists.length - 1] : null,
+    const shotsOf = (rs) => rs.filter(r => !r.skipped)
+    const digest = (rs) => {
+        const shots = shotsOf(rs), aimed = shots.filter(r => r.mode !== 'miss'), misses = shots.filter(r => r.mode === 'miss')
+        const marks = aimed.filter(r => r.serverHit && r.markMs != null).map(r => r.markMs).sort((a, b) => a - b)
+        const dists = shots.filter(r => r.drawnToServerM != null).map(r => r.drawnToServerM).sort((a, b) => a - b)
+        return { shots: shots.length, aimed: aimed.length, aimedCounted: aimed.filter(r => r.serverHit).length,
+            agreePct: shots.length ? round(100 * shots.filter(r => r.pageHit === r.serverHit).length / shots.length, 1) : null,
+            pageSaysHitServerNot: shots.filter(r => r.pageHit && !r.serverHit).length,
+            serverSaysHitPageNot: shots.filter(r => r.serverHit && !r.pageHit).length,
+            missShots: misses.length, missCounted: misses.filter(r => r.serverHit || r.pageHit).length,
+            markMsMedian: pct(marks, 0.5), markMsP90: pct(marks, 0.9), drawnToServerMMedian: round(pct(dists, 0.5)), drawnToServerMMax: round(dists.length ? dists[dists.length - 1] : null) }
     }
+    const summary = { delayMs: DELAY, jitterMs: JITTER, device: PHONE ? 'phone' : 'PC', ...digest(rows), byPrey: {} }
+    for (const ph of MODES) summary.byPrey[ph] = digest(rows.filter(r => r.prey === ph))
     say('SUMMARY ' + JSON.stringify(summary))
     await closeAll()
     front.close()

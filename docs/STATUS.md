@@ -14,28 +14,30 @@
 - Decoy, hold breath, blackout, steady heart, first aid
 - **Loud and quiet floors** and **better-timed scares** (user's choice, 2026-12-22)
 
-## Last test results (2026-12-22, final version)
+## Last test results (2026-12-22, after the five fixes)
 | Check | Result |
 |---|---|
-| Rules, maps, server, sound, floors, scares (automatic) | All pass, except the one below |
-| Movement on a very bad connection (300 ms, in bunches) | **Fails about half the time.** The other player is drawn up to 1.3 m off (limit 0.9 m). Older versions do the same |
+| Automatic tests (rules, maps, server, sound, voice, movement) | All pass |
 | Security checks | 12 of 12 |
-| Real two-browser match on Hospital | No page errors |
-| Play again, six orders of pressing | 6 of 6 |
-| Speed, PC, Lab | 60 fps, 24 draw calls at most; one 0.1 s hitch for the hunter at the start |
-| Speed, simulated slow phone, Overgrown (before the last changes) | 54 to 57 fps |
+| Aimed shots, two real browsers, 0 to 100 ms each way, also uneven | All shots shown as a hit counted on the final version |
+| Voice, two real browsers | A real beep heard in every run, direct or through the server. Nothing sent before the first talk press |
+| Play again | 3 rounds in a row on Lab and Overgrown; also one late by 5 and 25 s, and after a real catch, on Hospital |
+| Reload in a match | All cases pass: hunter, prey standing, in a locker, with 2 hearts, while loading, and caught and watching |
+| Full-game checks (flow, combat, reload, catch, touch) | 26 of 27 pass. The other one (three jump scares in a row) depends on luck: the prey's scare needs high fear, and in this run the hunter made no catch |
+| Speed, PC | Lab 60 fps, Overgrown 57 fps (with other tests running), at most 31 draw calls |
 
 ## Known problems
-- Voice: the direct link between two players formed in only about half of the test runs. Cause not found
-- After reloading the page in a match the clock shows 3:00 for about 1.6 s
-- Hits: proven in simulation (100% at 100 to 250 ms). The test with two real browsers was at 83% agreement between page and server when it was stopped
-- Play again got stuck on the results screen in an earlier checker run; not seen again in six tries
+- Until this version, a hit stopped part of the page code: the prey's hearts did not drop on its own screen. Fixed, and tests/calls.test.mjs now finds calls to removed methods
+- Overgrown: one or two hitches of 0.06 to 0.15 s when play starts. On the simulated slow phone up to 0.3 s, cause not found
+- The first voice connection holds the page for about 1 s (Chrome itself). It now happens in the lobby, not at the start of a match
+- On a very bad connection (300 ms, in bursts) shots can miss unfairly: the server looks back 350 ms at most
+- Phase, net and catch cooldowns are not restored after a reload (seen in the code, not measured)
+- "VOICE: NO MIC" shows in red before the first talk press
+- Not tested: a real phone, real people, players on different home networks (voice then needs a TURN server or uses the slower way through the server)
 
 ## Next
-1. Find the voice link problem
-2. Finish the hit test with two real browsers
-3. Test on a real phone and play with real people
-4. Phase 6: privacy texts, security headers, settings, share link, then merge `new-game` into `main`
+1. Test on a real phone and play with real people
+2. Phase 6: privacy texts, security headers, settings, share link, then merge `new-game` into `main`
 
 ## Waiting on you
 - Play it and say what feels wrong
@@ -103,3 +105,4 @@ Four character models make up almost all of the download.
 | 2026-12-22 | User chose ideas 1 and 4: loud and quiet floors, better-timed scares. Both built and tested. Win rate of the simulated hunter: 43% to 47% (new players), 59% to 61% (good players) |
 | 2026-12-22 | All agents stopped on the user's request. Their unfinished work was reviewed: hands, feet on the floor, heartbeat setting and shader preparation kept; a stricter hit rule and a second clock removed |
 | 2026-12-22 | Everything moved into the project on the branch `new-game` and pushed to GitHub |
+| 2026-12-22 | Five problems fixed, each by its own agent, then reviewed: voice link, shots, clock after a reload, play again, and a fault in the movement test itself. The testers were stopped on the user's request and the last problems were fixed without agents |

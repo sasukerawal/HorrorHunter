@@ -25,6 +25,7 @@ import { yieldTurn } from './mapRuntime.js'
 import { VoiceChat } from './voice.js'
 import * as THREE from 'three'
 import * as effectsHook from './effectsHook.js'
+import { matchSecondsLeft, finalAtFromExit } from './matchClock.js'
 
 // Surface any runtime error loudly — a crashed RAF loop otherwise looks like
 // "nothing works" (no shooting, no movement) with an empty screen.
@@ -310,14 +311,18 @@ function showLoadFailed(err) {
 lobby.onMapKnown = (mapId) => { soundHooks.setMap(mapId); startPrebuild(mapId) }   // builds now; a host change stops and discards the old build
 preloadAssets().catch(() => {})
 
-lobby.onGameStart = async (assignedRole, assignedPeers) => {
+net.on('lobbyUpdate', () => voice.prepare())   // sent to the host and to everyone who joins
+
+lobby.onGameStart = async (assignedRole, assignedPeers, ownId) => {
     role = assignedRole
     peers = assignedPeers  // array of { id, role }
+    // the frame loop runs from here, so the HUD clock and readouts are right while the map loads; the game itself waits for gameRunning
+    if (!loopStarted) { loopStarted = true; gameLoop() }
 
     audio.init()
     audio.startAmbientDrone()
 
-    voice.start(role, peers)
+    voice.start(role, peers, ownId)
 
     if (worldUp) { socket.emit('ready', {}); return }   // rejoin on the same page
 
@@ -442,7 +447,6 @@ async function finishLoad() {
         gameStarted = true
         syncMobileControls()
         requestWakeLock()
-        if (!loopStarted) { loopStarted = true; gameLoop() }   // starts RAF chain; loop noop's until gameRunning = true
         showControlsIntro(role)  // shows 3-second briefing then sets gameRunning = true
 
     // The match already runs (page reloaded during a match, or loading took longer than the server waits)
@@ -529,11 +533,7 @@ function takeHit() {
     hud.hitFlash()
     audio.playNetHit()
     audio.playDamageTaken()
-    if (fearSystem) {
-        fearSystem.addDamage(1)
-        fearSystem.setHunterDistance(Math.min(fearSystem.hunterDistance, 3))
-    }
-    if (player) player.triggerShake(0.12)
+    if (player) player.triggerShake(0.12)   // the fear of a hit comes from the server's heart
 }
 // hp comes only from the server; a drop is the hit feedback
 net.on('hp', ({ id, hp }) => {
@@ -629,8 +629,7 @@ const calmCountEl = document.getElementById('calm-count')
 let calmBeepAt = 0
 // Monitor screens from the server (prey only; the hunter gets no monitor data), the calm hint and its beep
 function updateCalmHint() {
-    const monitors = net.match.monitors || []
-    for (const m of monitors) engine.setMonitorState(m.key, m.calmed ? 'calmed' : m.progress > 0 ? 'calming' : 'wild', m.progress)
+    const monitors = net.match.monitors || []   // the screens themselves are set in syncServerHud
     document.body.classList.toggle('pad-on', !!player?._gpConnected)
     let near = null, nearD = Infinity
     if (role === 'prey' && player && !player.isHiding && !matchOver) {
@@ -943,11 +942,48 @@ function setupMobileControls() {
     }
 }
 
+// ─── HUD FROM THE SERVER ───
+// The heart rate on the HUD: the prey's game heart, from the server. '--' until the first value, and always for the hunter.
+function heartReadout() {
+    return role === 'prey' && fearSystem?.getActiveSource() === 'Heart' ? fearSystem.getRealBPM() : '--'
+}
+// The readouts that come from the server's state: the clock, heart rate, monitors, exit, stamina and minimap. They run
+// every frame, also while the loop is paused (controls intro, before the start) and while watching, so a page that was
+// reloaded shows the same values as one that never reloaded. Nothing here changes the match; it only shows it.
+function syncServerHud() {
+    if (matchOver) return
+    const ex = net.match.exit
+    if (finalAt === null) finalAt = finalAtFromExit(ex, net.serverNow())   // reloaded after the exit opened: the server's end time
+    hud.setClock(matchSecondsLeft({ startedAt: net.match.startedAt, serverNow: net.serverNow(), finalAt }))   // '--:--' until the start is known
+    hud.setBpm(heartReadout())
+    if (!gameStarted) return   // the map is still loading: the world is not there yet
+    for (const m of net.match.monitors || []) engine.setMonitorState(m.key, m.calmed ? 'calmed' : m.progress > 0 ? 'calming' : 'wild', m.progress)
+    if (ex.open && ex.room && appliedExitRoom !== ex.room) {   // re-applied from the match state (also after a reload, when the exitOpened event was missed)
+        appliedExitRoom = ex.room
+        engine.setExitState('open', appliedExitRoom)
+        engine.activateExtractionEmergency(appliedExitRoom)
+    }
+    if (!player || spectate.active) return
+    // own position; the monitors are the prey's (the server sends the hunter none), the exit once it is known
+    minimap?.update({ x: player.position.x, z: player.position.z, ry: player.euler.y, room: engine.findRoomContaining(player.position), monitors: net.match.monitors || [], exitRoom: ex.room ?? null, exitOpen: !!appliedExitRoom })
+    if (role === 'prey') {
+        hud.setStamina(player.getStamina())
+        hud.setPhaseState(player.getPhaseCooldown(), player.isPhasing, (fearSystem ? fearSystem.getFear() : 0) > 0.5)
+    }
+    // the exit arrow leads to the open exit; inside its room the green door is in view (the hold itself is in the loop)
+    const active = role === 'prey' && ex.open
+    const inExit = active && engine.findRoomContaining(player.position) === ex.room
+    const exitDir = active && !inExit ? engine.getExtractionDirection(player.position) : null
+    if (extractHudEl) extractHudEl.classList.toggle('hidden', !inExit)
+    hud.setExtractionArrow(!!exitDir, exitDir, player.euler.y)
+}
+
 // ─── GAME LOOP ───
 let _lastFrameTs = 0
 function gameLoop(ts = 0) {
     requestAnimationFrame(gameLoop)
     const nowMs = performance.now()
+    syncServerHud()   // every frame, in every state (see above)
     // Paused (intro, lost graphics, menus): keep the real-time reference current, so nothing jumps on resume
     if (!gameRunning || contextLost) { lastRealMs = nowMs; return }
     // Cap to ~60 fps — prevents 2× GPU load on 120/144 Hz displays with no horror benefit
@@ -993,7 +1029,6 @@ function gameLoop(ts = 0) {
         systemTimers.bpm = 0
         if (fearSystem) hud.setFearSource(fearSystem.getActiveSource())
     }
-    const biometricBPM = null
     const biometricEmotion = null
 
     const manualBPM = hud.getManualBPM()
@@ -1027,9 +1062,6 @@ function gameLoop(ts = 0) {
         net.move(player.position.x, player.position.z, wrapAngle(player.euler.y), undefined,
             { lift: Math.max(0, Math.round((player.position.y - 1.7) * 100)), rx: Math.round(player.euler.x * 180 / Math.PI) })   // throttled by net
         updatePeersFromNet()
-        // own position only; the monitors are the prey's (the server sends the hunter none), the exit once it is known
-        const spot = spectate.active ? null : engine.findRoomContaining(player.position)
-        minimap?.update({ x: player.position.x, z: player.position.z, ry: player.euler.y, room: spot, monitors: net.match.monitors || [], exitRoom: net.match.exit?.room ?? null, exitOpen: !!appliedExitRoom })
     }
 
     if (viewmodel && player && !player.isHiding && !player.isPhasing) {
@@ -1147,14 +1179,8 @@ function gameLoop(ts = 0) {
 
     // Jump scares and stuns come from the server (jumpscare, hunterStunned)
 
-    // Real heart rate on the HUD; '--' when there is no reading (prey: sensor or slider, hunter: own sensor)
-    const hasReading = (manualBPM && manualBPM !== 75) || biometricBPM !== null
-    const shownBPM = role === 'prey'
-        ? (hasReading && fearSystem ? fearSystem.getRealBPM() : '--')
-        : (biometricBPM !== null ? Math.round(biometricBPM) : '--')
-    hud.update(dt, localFear, shownBPM)
-    // The match clock is real time since the match started (hud subtracts capped dt, so set it absolutely)
-    hud.timeLeft = finalAt !== null ? Math.max(0, (finalAt - net.serverNow()) / 1000) : Math.max(0, hud.totalTime - elapsed)
+    // the clock, heart rate and stamina readouts are set in syncServerHud (every frame)
+    hud.update(dt, localFear)
 
     // Match stats for the end screen
     if (fearSystem) matchStats.maxBPM = Math.max(matchStats.maxBPM, fearSystem.getRealBPM())
@@ -1181,11 +1207,6 @@ function gameLoop(ts = 0) {
     // Hunter crosshair bloom from prey's fear
     if (role === 'hunter' && netGun) hud.setCrosshairBloom(netGun.getBloom())
 
-    // Stamina + Phase indicators (Prey)
-    if (role === 'prey' && player) {
-        hud.setStamina(player.getStamina())
-        hud.setPhaseState(player.getPhaseCooldown(), player.isPhasing, localFear > 0.5)
-    }
 
     // ─── Gamepad button edges (read + clear from player) ───
     if (player?.gpFlashJustPressed) {
@@ -1252,30 +1273,18 @@ function gameLoop(ts = 0) {
             interactPromptEl.classList.toggle('visible', nearDoor && !player.isHiding)
         }
         const nearLocker = engine.findNearestLocker(player.position) !== null
-        hud.setHideHint(nearLocker || player.isHiding, player.isHiding)
+        hud.setHideHint(nearLocker || player.isHiding, player.isHiding, role)
         updateCalmHint()
     }
 
     // ─── Exit: stand in the open exit room for 5 s (the server confirms; the bar is ours) ───
-    // Re-apply the exit from the match state (also after a reconnect, when the exitOpened event was missed)
-    if (net.match.exit.open && net.match.exit.room && appliedExitRoom !== net.match.exit.room) {
-        appliedExitRoom = net.match.exit.room
-        engine.setExitState('open', appliedExitRoom)
-        engine.activateExtractionEmergency(appliedExitRoom)
-    }
+    // The exit state and the arrow are set in syncServerHud; only the hold and the escape message are here
     if (role === 'prey' && player && net.match.exit.open && !matchOver) {
         const inExit = engine.findRoomContaining(player.position) === net.match.exit.room
         exitTimer = inExit ? exitTimer + dt : 0
         escapeSent += dt
         if (inExit && escapeSent >= 0.5) { escapeSent = 0; net.escape() }
-        if (extractHudEl) extractHudEl.classList.toggle('hidden', !inExit)
-        // The arrow leads to the exit that is open; inside its room the green door is in view
-        const exitDir = inExit ? null : engine.getExtractionDirection(player.position)
-        hud.setExtractionArrow(!!exitDir, exitDir, player.euler.y)
         if (extractFillEl) extractFillEl.style.width = `${Math.min(100, (exitTimer / 5) * 100)}%`
-    } else if (extractHudEl) {
-        extractHudEl.classList.add('hidden')
-        hud.setExtractionArrow(false)
     }
 
     if (role === 'hunter') {

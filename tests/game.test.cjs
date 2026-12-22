@@ -2096,13 +2096,14 @@ async function groupPlayAgain(ctx) {
                     await M.sleep(1100)
                 }
                 stopGuard()
+                // Mark each page before the press: a reloaded page is a new document without the mark. Until then the
+                // page is the old one (results screen), and the checks below must not read it.
+                await Promise.all(pages.map(P => P.page.evaluate(() => { window.__pressed = true }).catch(() => {})))
                 await Promise.all(pages.map(P => P.page.$eval('#gameover-overlay button', el => el.click()).catch(() => {})))
-                await M.sleep(6000)
                 let ok = true, why = ''
                 try {
-                    await M.waitUntil(pages[0].page, () => !!window.__bh, null, 60000, 'reloaded')
+                    await Promise.all(pages.map(P => M.waitUntil(P.page, () => window.__pressed === undefined && !!window.__bh, null, 60000, 'reloaded')))
                     await M.waitUntil(pages[0].page, () => document.querySelectorAll('#player-list li').length === 2, null, 40000, 'two in the lobby')
-                    await Promise.all(pages.map(P => P.page.waitForFunction(() => !!window.__bh, { timeout: 60000 })))
                     // the host (the one whose page shows START) starts the next match
                     let host = null
                     for (const P of pages) if (await P.page.evaluate(() => !!document.getElementById('btn-start-game')?.checkVisibility({ visibilityProperty: true }))) { host = P; break }

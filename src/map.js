@@ -315,6 +315,7 @@ function _buildWallSegment(scene, collisionMeshes, mats, mat, opts, doors = null
         freezeStatic(mesh)
         scene.add(mesh)
         mesh.updateMatrixWorld(true)
+        mesh.userData.shotBlock = true   // a map wall: stops net shots, as on the server (src/netgun.js)
         collisionMeshes.push({ mesh, box: new THREE.Box3().setFromObject(mesh) })
         if (rooms && tagRooms) tagRooms(mesh, rooms)
         return
@@ -339,6 +340,7 @@ function _buildWallSegment(scene, collisionMeshes, mats, mat, opts, doors = null
         freezeStatic(mesh)
         scene.add(mesh)
         mesh.updateMatrixWorld(true)
+        mesh.userData.shotBlock = true   // a map wall: stops net shots, as on the server (src/netgun.js)
         collisionMeshes.push({ mesh, box: new THREE.Box3().setFromObject(mesh) })
         if (rooms && tagRooms) tagRooms(mesh, rooms)
     }
@@ -366,6 +368,7 @@ function _buildWallSegment(scene, collisionMeshes, mats, mat, opts, doors = null
         doorMesh.receiveShadow = false
         freezeStatic(doorMesh)
         doorMesh.updateMatrixWorld(true)
+        doorMesh.userData.shotBlock = true   // a closed door stops net shots (the collider is removed while it is open)
         const doorCollider = { mesh: doorMesh, box: new THREE.Box3().setFromObject(doorMesh) }
         collisionMeshes.push(doorCollider)
 

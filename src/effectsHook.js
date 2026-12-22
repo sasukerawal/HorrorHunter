@@ -64,10 +64,10 @@ export function attach(engine, mapData, quality = 'high', reducedFlashing = fals
     fx.setVeinSeeds(veinSeeds(engine.rooms ?? [], engine.doors ?? []))
     fx.setLamps((mapData?.roomLights ?? []).map((l) => l.light.position))
     fx.setEnabled('exit', false)
-    fx.warmup()
+    // fx.warmup() runs in Engine.compileAll, when every light of the match exists
 
     // the engine calls this from its render() instead of drawing the scene itself
-    renderHook = { render: () => render() }
+    renderHook = { render: () => render(), target: () => fx?.target() ?? null, warm: () => fx?.warmup() }
     engine.fx = renderHook
     return fx
 }

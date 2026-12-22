@@ -242,6 +242,8 @@ export function createNet({ socket, storage = null, now = () => Date.now() } = {
         doorChanged: (d) => { match.doors.set(d.key, d.isOpen) },
         matchEnded: (d) => { match.ended = true; match.winner = d.winner; match.reason = d.reason; match.state = 'ended' },
         resumed: () => {},
+        // the room has moved on without us (we were dropped): the saved room is no longer ours to rejoin
+        rejoinFailed: () => clearSession(),
     }
 
     // ─── inbound ────────────────────────────────────────────────
@@ -303,7 +305,12 @@ export function createNet({ socket, storage = null, now = () => Date.now() } = {
             const id = info.target ?? info.near
             const drawT = lastDraw ?? now()   // the picture on screen, not the moment of the click
             const at = Math.max(0, Math.round((serverNow(drawT) - renderDelay(id)) * 10) / 10)
-            send('netFired', { dx, dy, dz, at, up: info.up || 0, ...(info.target ? { target: info.target } : {}) })
+            // where the target was drawn: past the newest message this is a guess the server cannot know (peerPose extrapolates)
+            const seen = info.target ? peerPose(info.target, drawT) : null
+            send('netFired', { dx, dy, dz, at, up: info.up || 0,
+                ...(info.target ? { target: info.target } : {}),
+                ...(seen ? { seenX: Math.round(seen.x * 100) / 100, seenZ: Math.round(seen.z * 100) / 100, seenLift: Math.round(seen.lift) } : {}),
+                 ...(Number.isFinite(info.stop) ? { stop: Math.round(info.stop * 100) / 100 } : {}) })
         },
         setMap: (map) => send('setMap', { map }),
         setFlashlight: (on) => send('flashlight', { on: !!on }),

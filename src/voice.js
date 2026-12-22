@@ -3,14 +3,14 @@
 //   2. WebRTC via TURN (env config) — covers symmetric NATs, still low latency
 //   3. socket.io PCM relay          — LAST resort. TCP means head-of-line
 //      blocking (a lost packet stalls the stream), so quality degrades under
-//      loss — but degraded audio beats the silence it replaces. Only engages
-//      when both WebRTC paths stay down for a peer.
+//      loss — but degraded audio beats the silence it replaces. It carries a
+//      peer's talk for as long as that peer has no connected direct link (from
+//      the first instant of talk), and stops as soon as the direct link is up.
 
 const VOICE_RANGE         = 42
 const PANIC_RMS_THRESHOLD = 0.18
 const PANIC_COOLDOWN      = 1.4
 const RECONNECT_MAX_WAIT  = 16000   // ms — cap for exponential back-off
-const RELAY_GRACE_MS      = 2000    // ms — WebRTC gets this long before relay kicks in
 const RELAY_MAX_LAG       = 0.3     // s — relayed voice further behind than this is skipped
 const RELAY_RATE          = 16000   // Hz — mono PCM sample rate for relayed audio
 
@@ -85,6 +85,10 @@ export class VoiceChat {
         this._relaySend    = false       // true → stream mic PCM over socket.io
         this._relayTo      = []          // the players without a direct connection: only they get it
         this._relayRx      = new Map()   // peerId → next scheduled playback time
+        this._relaySources = new Map()   // peerId → relayed AudioBufferSourceNodes not yet finished
+        this.selfId        = null        // own player id (the same ids the peers use); set by start()
+        this._lastPeers    = null        // last per-peer proximity info from the game loop
+        this._ticker       = null        // 10 Hz timer: transport and volumes, also during the match briefing
         this._relayProc    = null        // ScriptProcessorNode capturing mic PCM
         this._statusEl     = null
         this._lastStatusText = null
@@ -158,15 +162,28 @@ export class VoiceChat {
 
     // ── PUBLIC ──────────────────────────────────────────────────────────────────
 
-    async start(role, peers = []) {
+    /** The browser's first call connection holds the page for about a second (measured in Chrome: 1.0 to 1.4 s, later ones
+     *  1 ms). Made and thrown away in the lobby, so it does not hold up the start of a match. */
+    prepare() {
+        if (this._prepared || typeof RTCPeerConnection === 'undefined') return
+        this._prepared = true
+        setTimeout(() => {
+            if (this.role) return   // a match began first: its own connection did the work
+            try { new RTCPeerConnection().close() } catch { /* no calls in this browser: the relay carries the voice */ }
+        }, 1200)
+    }
+
+    async start(role, peers = [], selfId = null) {
         this.stop()
         this.role      = role
+        this.selfId    = selfId
         this.peerRoles = new Map(peers.map(p => [p.id, p.role]))
         this._micAttempted = false
         this._breathWindow.length = 0
         this._startedAt = Date.now()
         this._vadOpen = true
         this._vadOpenUntil = Date.now() + VAD_START_OPEN_MS
+        this._startTicker()
 
         console.log(`[Voice] Starting as ${role}; peers=${peers.map(p => `${p.id}:${p.role}`).join(', ') || 'none'}`)
 
@@ -195,12 +212,29 @@ export class VoiceChat {
      *        (no position received yet) stay audible at a default mid volume.
      */
     update(dt, peers = null) {
+        this._lastPeers = peers
         this._updateTransportHealth()
         this._updateRemoteVolumes(peers)
         this._updateMicLevel(dt)
     }
 
+    /** The game loop does not run during the match briefing (about 3 s), and talk pressed then must already
+     *  reach the other player: transport and volumes are updated here, every 100 ms, from start to stop. */
+    _startTicker() {
+        this._stopTicker()
+        this._ticker = setInterval(() => {
+            this._updateTransportHealth()
+            this._updateRemoteVolumes(this._lastPeers)
+        }, 100)
+    }
+
+    _stopTicker() {
+        if (this._ticker) clearInterval(this._ticker)
+        this._ticker = null
+    }
+
     stop() {
+        this._stopTicker()
         for (const handle of this._reconnectTimers.values()) clearTimeout(handle)
         this._reconnectTimers.clear()
         this._reconnectDelay.clear()
@@ -210,6 +244,7 @@ export class VoiceChat {
         this._relaySend = false
         this._pcCreatedAt.clear()
         this._webrtcLive.clear()
+        for (const peerId of [...this._relaySources.keys()]) this._stopRelayPlayback(peerId)
         this._relayRx.clear()
 
         for (const pc of this.peerConnections.values()) { try { pc.close() } catch {} }
@@ -326,9 +361,12 @@ export class VoiceChat {
         }
     }
 
-    // Lower socket ID initiates the offer — deterministic, no simultaneous-offer collision.
+    // Lower PLAYER id initiates the offer. Both sides compare the same two player ids, so exactly one side
+    // offers. (Comparing the socket id with a player id, as before, gave each side a different answer:
+    // about half the links never formed, and some formed with both sides offering at once.)
     _shouldInitiate(peerId) {
-        return String(this.socket.id || '') < String(peerId || '')
+        if (!this.selfId || !peerId) return false
+        return String(this.selfId) < String(peerId)
     }
 
     _connectPeer(peerId, initiate) {
@@ -359,12 +397,13 @@ export class VoiceChat {
             }
         }
 
-        pc.ontrack = ({ streams }) => {
-            const stream = streams[0]
-            if (stream) {
-                console.log(`[Voice] remote track from ${peerId}`)
-                this._setupRemoteGraph(peerId, stream)
-            }
+        pc.ontrack = ({ streams, track }) => {
+            if (track?.kind !== 'audio') return
+            // A microphone added after the offer (replaceTrack) arrives with NO stream. Playing the bare
+            // track keeps that audio: before, such a track was dropped and the link stayed silent.
+            const stream = streams[0] ?? new MediaStream([track])
+            console.log(`[Voice] remote track from ${peerId}`)
+            this._setupRemoteGraph(peerId, stream)
         }
 
         pc.onconnectionstatechange = () => {
@@ -570,24 +609,35 @@ export class VoiceChat {
         if (nextAt - ctx.currentTime > RELAY_MAX_LAG) return
         src.start(nextAt)
         this._relayRx.set(peerId, nextAt + buf.duration)
+        let live = this._relaySources.get(peerId)
+        if (!live) this._relaySources.set(peerId, live = new Set())
+        live.add(src)
+        src.onended = () => live.delete(src)
     }
 
-    /** Decide per-peer transport: WebRTC when connected; otherwise, after a grace
-     *  period, stream/accept audio via the socket.io relay. Runs at ~10 Hz. */
+    /** The direct link has taken over: stop relayed audio still queued for that peer, so the same words are not
+     *  heard twice (once from the relay, once from the link). */
+    _stopRelayPlayback(peerId) {
+        for (const src of this._relaySources.get(peerId) ?? []) { try { src.stop() } catch {} }
+        this._relaySources.delete(peerId)
+        this._relayRx.delete(peerId)
+    }
+
+    /** Decide per-peer transport: WebRTC when that peer's link is connected; otherwise the socket.io relay
+     *  carries the talk, from the first instant (no grace period). Runs at ~10 Hz. */
     _updateTransportHealth() {
         if (!this.role || !this.peerRoles.size) return
-        const now = Date.now()
         const relayTo = []
 
         for (const peerId of this.peerRoles.keys()) {
             const pc = this.peerConnections.get(peerId)
             if (pc && pc.connectionState === 'connected') {
+                if (!this._webrtcLive.has(peerId)) this._stopRelayPlayback(peerId)
                 this._webrtcLive.add(peerId)
                 continue
             }
             this._webrtcLive.delete(peerId)
-            const since = this._pcCreatedAt.get(peerId) ?? this._startedAt
-            if (now - since > RELAY_GRACE_MS) relayTo.push(peerId)
+            relayTo.push(peerId)
         }
         this._relayTo = relayTo
         const needRelay = relayTo.length > 0

@@ -249,6 +249,8 @@ export class Lobby {
             this._setStatus(`⚠ ${message}`)
         })
 
+        net.on('rejoinFailed', ({ message }) => { this._resetLobby(); this._setStatus(message) })
+
         net.on('matchStarted', () => clearInterval(this._pulseTimer))
 
         // Our own role comes with `spawned`, which follows `matchStarted`
@@ -332,7 +334,7 @@ export class Lobby {
         this._hideRotateHint()
         // Show HUD
         document.getElementById('hud').classList.remove('hidden')
-        if (this.onGameStart) this.onGameStart(role, peers)
+        if (this.onGameStart) this.onGameStart(role, peers, m.pid)
     }
 
     _pulseCode() {

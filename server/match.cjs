@@ -118,6 +118,8 @@ const RULES = Object.freeze({
         jumpEyeM: 1.3,            // most a jump lifts the hunter's eyes
         slowFactor: 1,           // OFF (1 = no slow). Not in the current game or the plan; 0.5 turns it on for tests.
         slowMs: 1500,             // ...for this long
+        seenMs: 250,              // a claimed shot may use the drawn place of the prey: within what it walked in this time...
+        seenMaxM: 1,              // ...and never more than this
         historyMs: 1000,          // position history kept for rewinding
         jitterMs: 50,             // network tolerance: a shot up to this early is accepted
         protectMs: 0,             // a shot prey cannot be caught for this long
@@ -606,6 +608,25 @@ class Match {
             }
         }
         return h[0]
+    }
+
+    // Where the hunter saw the prey it claims to have hit. When a message is late the page guesses the prey's next steps,
+    // and a prey that turns just then is drawn beside its real path. The drawn place counts, but only as far from the
+    // real one as this prey walked in the last moments: a prey that stands still gives no room at all.
+    _seenAt(p, t, data) {
+        const s = this._sampleAt(p, t)
+        if (!fin(data.seenX) || !fin(data.seenZ)) return s
+        let walked = 0, prev = this._sampleAt(p, t - RULES.net.seenMs)
+        for (const h of p.history) {
+            if (h.t <= t - RULES.net.seenMs || h.t >= t) continue
+            walked += Math.hypot(h.x - prev.x, h.z - prev.z)
+            prev = h
+        }
+        walked += Math.hypot(s.x - prev.x, s.z - prev.z)
+        const off = Math.hypot(data.seenX - s.x, data.seenZ - s.z)
+        if (off > Math.min(walked, RULES.net.seenMaxM) || this._reachBlocked(s.x, s.z, data.seenX, data.seenZ)) return s
+        const lift = fin(data.seenLift) ? clamp(data.seenLift, (s.lift || 0) - 40, (s.lift || 0) + 40) : s.lift
+        return { x: data.seenX, z: data.seenZ, lift }
     }
 
     _pushHistory(p, now) {
@@ -1132,6 +1153,8 @@ class Match {
         const eye = RULES.net.hunterEyeM + (fin(data.up) ? clamp(data.up, 0, RULES.net.jumpEyeM) : 0)
         const hl = Math.hypot(dx, dz)           // horizontal length of the ray: 0 when aiming straight up or down
 
+        // `stop`: furniture stopped the net on the hunter's page. It can only shorten a shot, never help it
+        const range = fin(data.stop) ? clamp(data.stop, 0, RULES.net.rangeM) : RULES.net.rangeM
         let best = null
         if (hl > 1e-6) {
             const ux = dx / hl
@@ -1140,10 +1163,10 @@ class Match {
                 if (!this._alive(p) || p.hidden) continue
                 // phasing protects from the moment the hunter could see it begin
                 if (p.phasingUntil > now && p.phasingUntil - RULES.phase.durationMs <= rewound) continue
-                const s = this._sampleAt(p, rewound)
                 const claimed = data.target === p.id
+                const s = claimed ? this._seenAt(p, rewound, data) : this._sampleAt(p, rewound)
                 const slack = claimed ? RULES.net.claimSlackM : 0
-                const tH = rayCircle(h.x, h.z, ux, uz, s.x, s.z, claimed ? RULES.net.claimRadiusM : RULES.net.preyRadiusM, RULES.net.rangeM * hl)
+                const tH = rayCircle(h.x, h.z, ux, uz, s.x, s.z, claimed ? RULES.net.claimRadiusM : RULES.net.preyRadiusM, range * hl)
                 if (tH < 0) continue
                 const t = tH / hl                // distance along the 3D ray
                 const y = eye + dy * t           // height of the ray where it meets the prey
@@ -1157,9 +1180,9 @@ class Match {
                 best = { p, t, hx, hz, hy: y }
             }
         }
-        const endX = best ? best.hx : h.x + dx * RULES.net.rangeM
-        const endZ = best ? best.hz : h.z + dz * RULES.net.rangeM
-        const endY = best ? best.hy : eye + dy * RULES.net.rangeM
+        const endX = best ? best.hx : h.x + dx * range
+        const endZ = best ? best.hz : h.z + dz * range
+        const endY = best ? best.hy : eye + dy * range
         const events = [ev(ALL, 'netFired', {
             shooter: h.id, toX: endX, toY: endY, toZ: endZ, hitId: best ? best.p.id : null,   // no origin: that would give the hunter away
         })]

@@ -658,6 +658,22 @@ function endNow(env, code) {
     env.s.step(50)
 }
 
+// PLAY AGAIN as the page does it: the chosen players reload (their sockets close) and rejoin with their tokens.
+// Returns the clients by index: the new socket for each one who came back, the old one for the others.
+async function playAgain(env, code, clients, tokens, who = clients.map((_, i) => i)) {
+    const out = clients.slice()
+    for (const i of who) clients[i].close()
+    await settle()
+    for (const i of who) {
+        const c = await env.client()
+        c.emit('rejoinLobby', { code, token: tokens[i] })
+        out[i] = c
+    }
+    await settle()
+    return out
+}
+const tokensOf = (clients, lobby) => clients.map((c) => lobby.players.find((p) => p.socketId === c.id).token)
+
 test('ended lobby: both reload at once and rejoin with their tokens', async () => {
     const env = await setup()
     try {
@@ -736,6 +752,8 @@ test('ended lobby: the host never returns; the role passes to a connected player
         const hostPid = lobby.players[hostIdx].pid
         const otherPid = lobby.players[otherIdx].pid
         endNow(env, code)
+        // the other player presses PLAY AGAIN; the host never does
+        const back = await playAgain(env, code, clients, tokens, [otherIdx])
         clients[hostIdx].close()
         await settle()
         assert.equal(env.s.getLobby(code).host, otherPid, 'the role passes at once')
@@ -745,13 +763,14 @@ test('ended lobby: the host never returns; the role passes to a connected player
         assert.equal(l.players.length, 1, 'the absent host is removed')
         assert.equal(l.host, otherPid)
         assert.ok(hostPid !== otherPid)
-        // one player left: starting needs two, so the lobby waits
-        clients[otherIdx].emit('startGame', {})
+        // one player left: starting needs two, so the lobby waits (the room's drop notice is counted before this press)
+        const errsBefore = seen(back[otherIdx], 'lobbyError').length
+        back[otherIdx].emit('startGame', {})
         await settle()
-        for (const c of clients) c.emit('ready', {})   // loading ends: everyone has the map
+        for (const c of back) c.emit('ready', {})   // loading ends: everyone has the map
         await settle()
         assert.equal(l.state, 'ended')
-        assert.equal(seen(clients[otherIdx], 'lobbyError').length, 1)
+        assert.equal(seen(back[otherIdx], 'lobbyError').length - errsBefore, 1)
         assert.ok(tokens[hostIdx])
     } finally { await env.close() }
 })
@@ -773,21 +792,24 @@ test('startGame never includes a player who is not connected', async () => {
     const env = await setup()
     try {
         const { clients, code, lobby, ids } = await lobbyOf(env, 3)
+        const tokens = tokensOf(clients, lobby)
         endNow(env, code)
         const hostIdx = lobby.players.findIndex((p) => p.pid === lobby.host)
         const gone = (hostIdx + 1) % 3
         const gonePid = lobby.players[gone].pid
+        // two press PLAY AGAIN; the third one stays away
+        const back = await playAgain(env, code, clients, tokens, [hostIdx, (hostIdx + 2) % 3])
         clients[gone].close()
         await settle()
         env.s.step(1000)
-        // the host starts again with the two who are connected: the first START waits, the second goes
-        clients[hostIdx].emit('startGame', {})
+        // the host starts again with the two who are back: the first START waits, the second goes
+        back[hostIdx].emit('startGame', {})
         await settle()
-        for (const c of clients) c.emit('ready', {})   // loading ends: everyone has the map
+        for (const c of back) c.emit('ready', {})   // loading ends: everyone has the map
         await settle()
-        clients[hostIdx].emit('startGame', {})
+        back[hostIdx].emit('startGame', {})
         await settle()
-        for (const c of clients) c.emit('ready', {})   // loading ends: everyone has the map
+        for (const c of back) c.emit('ready', {})   // loading ends: everyone has the map
         await settle()
         const l = env.s.getLobby(code)
         assert.equal(l.state, 'ingame')
@@ -808,15 +830,17 @@ test('startGame: too few connected changes nothing; the absent player is kept an
         const hostIdx = lobby.players.findIndex((p) => p.pid === lobby.host)
         const otherIdx = 1 - hostIdx
         endNow(env, code)
+        // the host presses PLAY AGAIN; the other player stays away
+        const hostBack = await playAgain(env, code, clients, tokens, [hostIdx])
         clients[otherIdx].close()
         await settle()
-        clients[hostIdx].emit('startGame', {})
+        hostBack[hostIdx].emit('startGame', {})
         await settle()
-        for (const c of clients) c.emit('ready', {})   // loading ends: everyone has the map
+        for (const c of hostBack) c.emit('ready', {})   // loading ends: everyone has the map
         await settle()
-        const errs = seen(clients[hostIdx], 'lobbyError')
+        const errs = seen(hostBack[hostIdx], 'lobbyError')
         assert.equal(errs.length, 1)
-        assert.equal(errs[0].message, 'waiting for 1 player(s) to come back')
+        assert.equal(errs[0].message, 'waiting for 1 player(s) to press PLAY AGAIN')
         const l = env.s.getLobby(code)
         assert.equal(l.state, 'ended', 'the lobby did not start')
         assert.equal(l.players.length, 2, 'nobody was removed')
@@ -825,9 +849,9 @@ test('startGame: too few connected changes nothing; the absent player is kept an
         back.emit('rejoinLobby', { code, token: tokens[otherIdx] })
         await settle()
         assert.equal(seen(back, 'lobbyJoined').length, 1)
-        clients[hostIdx].emit('startGame', {})
+        hostBack[hostIdx].emit('startGame', {})
         await settle()
-        for (const c of clients) c.emit('ready', {})   // loading ends: everyone has the map
+        for (const c of hostBack) c.emit('ready', {})   // loading ends: everyone has the map
         await settle()
         assert.equal(env.s.getLobby(code).state, 'ingame')
         assert.equal(env.s.getLobby(code).match.players.size, 2)
@@ -838,23 +862,26 @@ test('startGame 1v2 with one prey reloading: the first START waits while its 20 
     const env = await setup()
     try {
         const { clients, code, lobby, match } = await lobbyOf(env, 3)
+        const tokens = tokensOf(clients, lobby)
         const hostIdx = lobby.players.findIndex((p) => p.pid === lobby.host)
         const preyIdx = lobby.players.findIndex((p, i) => i !== hostIdx)
         const gonePid = lobby.players[preyIdx].pid
         endNow(env, code)
+        // the host and the other prey press PLAY AGAIN; the prey at preyIdx stays away
+        const back = await playAgain(env, code, clients, tokens, [0, 1, 2].filter((i) => i !== preyIdx))
         clients[preyIdx].close()
         await settle()
         env.s.step(5000)
-        clients[hostIdx].emit('startGame', {})
+        back[hostIdx].emit('startGame', {})
         await settle()
-        for (const c of clients) c.emit('ready', {})   // loading ends: everyone has the map
+        for (const c of back) c.emit('ready', {})   // loading ends: everyone has the map
         await settle()
         assert.equal(env.s.getLobby(code).state, 'ended', 'the first START waits')
-        assert.equal(seen(clients[hostIdx], 'lobbyError').length, 1)
+        assert.equal(seen(back[hostIdx], 'lobbyError').length, 1)
         assert.equal(env.s.getLobby(code).players.length, 3, 'the absent prey is still in the lobby')
-        clients[hostIdx].emit('startGame', {})
+        back[hostIdx].emit('startGame', {})
         await settle()
-        for (const c of clients) c.emit('ready', {})   // loading ends: everyone has the map
+        for (const c of back) c.emit('ready', {})   // loading ends: everyone has the map
         await settle()
         const l = env.s.getLobby(code)
         assert.equal(l.state, 'ingame', 'the second START starts the match')
@@ -869,15 +896,17 @@ test('startGame with everyone connected starts at the first press', async () => 
     const env = await setup()
     try {
         const { clients, code, lobby } = await lobbyOf(env, 3)
+        const tokens = tokensOf(clients, lobby)
         endNow(env, code)
         const hostIdx = lobby.players.findIndex((p) => p.pid === lobby.host)
-        clients[hostIdx].emit('startGame', {})
+        const back = await playAgain(env, code, clients, tokens)   // everyone presses PLAY AGAIN
+        back[hostIdx].emit('startGame', {})
         await settle()
-        for (const c of clients) c.emit('ready', {})   // loading ends: everyone has the map
+        for (const c of back) c.emit('ready', {})   // loading ends: everyone has the map
         await settle()
         assert.equal(env.s.getLobby(code).state, 'ingame')
         assert.equal(env.s.getLobby(code).players.length, 3)
-        assert.equal(seen(clients[hostIdx], 'lobbyError').length, 0)
+        assert.equal(seen(back[hostIdx], 'lobbyError').length, 0)
     } finally { await env.close() }
 })
 
@@ -1025,10 +1054,13 @@ test('loading: three matches in a row in the same lobby, each goes live once and
     const env = await setup()
     try {
         const L = await loadingLobby(env, 2)
+        const tokens = tokensOf(L.clients, L.lobby)
         const rounds = []
-        let ended = 0
+        let lives = 0
         for (let round = 1; round <= 3; round++) {
             if (round > 1) {
+                // PLAY AGAIN: both reload and rejoin, then the host starts the next match
+                L.clients = await playAgain(env, L.code, L.clients, tokens)
                 L.clients[0].emit('startGame', {}); await settle()
                 await readyFrom(...L.clients)
             } else {
@@ -1039,12 +1071,12 @@ test('loading: three matches in a row in the same lobby, each goes live once and
             env.s.step(180000)   // exit opens
             env.s.step(90100)    // the deadline ends the match
             await sleep(300)     // the 1800 ticks run in one go; let the socket writes go out
-            const total = seen(L.clients[0], 'matchEnded').length
-            rounds.push(total - ended)
-            ended = total
+            // each round is seen by the client that played it (a reloaded client only gets what comes after its rejoin)
+            rounds.push(seen(L.clients[0], 'matchEnded').length)
+            lives += liveOf(L.clients[0]).length
         }
         assert.deepEqual(rounds, [1, 1, 1], 'one matchEnded per round')
-        assert.equal(liveOf(L.clients[0]).length, 3, 'matchLive once per match')
+        assert.equal(lives, 3, 'matchLive once per match')
     } finally { await env.close() }
 })
 
@@ -1304,4 +1336,114 @@ test('test hook: onMatch gets the live match; a server started without it expose
     const indexSource = require('fs').readFileSync(require('path').join(__dirname, '..', 'server', 'index.cjs'), 'utf8')
     assert.ok(!indexSource.includes('onMatch'), 'index.cjs does not pass onMatch')
     plain.close()
+})
+
+// ─── PLAY AGAIN: only players who came back count; a player who never presses is left out ───
+
+test('ended lobby: a player who never presses PLAY AGAIN is not started with; START says why; the second START goes without it', async () => {
+    const env = await setup()
+    try {
+        const { clients, code, lobby } = await lobbyOf(env, 3)
+        const tokens = tokensOf(clients, lobby)
+        const hostIdx = lobby.players.findIndex((p) => p.pid === lobby.host)
+        const stayIdx = (hostIdx + 1) % 3
+        endNow(env, code)
+        const back = await playAgain(env, code, clients, tokens, [hostIdx, (hostIdx + 2) % 3])
+        const stayed = clients[stayIdx]   // connected, but still on the results screen
+        const before = seen(stayed, 'lobbyUpdate').length
+        back[hostIdx].emit('startGame', {})
+        await settle()
+        const errs = seen(back[hostIdx], 'lobbyError')
+        assert.equal(errs.length, 1)
+        assert.equal(errs[0].message, 'waiting for 1 player(s) to press PLAY AGAIN; press START again to go without them')
+        assert.equal(env.s.getLobby(code).state, 'ended')
+        back[hostIdx].emit('startGame', {})
+        await settle()
+        for (const c of back) c.emit('ready', {})   // loading ends: everyone has the map
+        await settle()
+        const l = env.s.getLobby(code)
+        assert.equal(l.state, 'ingame')
+        assert.equal(l.players.length, 2, 'the one who never pressed is left out')
+        assert.equal(l.match.players.size, 2)
+        assert.equal(seen(stayed, 'lobbyUpdate').length, before, 'the left-out socket gets no room messages any more')
+    } finally { await env.close() }
+})
+
+test('ended lobby: a player who never presses is dropped after three minutes even while connected; a later reload is told so', async () => {
+    const env = await setup()
+    try {
+        const { clients, code, lobby } = await lobbyOf(env, 2)
+        const tokens = tokensOf(clients, lobby)
+        endNow(env, code)
+        const back = await playAgain(env, code, clients, tokens, [0])
+        env.s.step(180000)
+        await settle()
+        const l = env.s.getLobby(code)
+        assert.equal(l.players.length, 1)
+        assert.equal(l.players[0].token, tokens[0])
+        const before = seen(clients[1], 'lobbyUpdate').length
+        back[0].emit('setMap', { map: 'lab' })   // a room message the dropped socket must not get
+        await settle()
+        assert.equal(seen(clients[1], 'lobbyUpdate').length, before)
+        const late = await env.client()
+        late.emit('rejoinLobby', { code, token: tokens[1] })
+        await settle()
+        assert.equal(seen(late, 'rejoinFailed').length, 1)
+        assert.equal(seen(late, 'lobbyJoined').length, 0)
+    } finally { await env.close() }
+})
+
+test('ended lobby: a lone player is not stuck: a new player can join the room and the pair can start', async () => {
+    const env = await setup()
+    try {
+        const { clients, code, lobby } = await lobbyOf(env, 2)
+        const tokens = tokensOf(clients, lobby)
+        endNow(env, code)
+        const back = await playAgain(env, code, clients, tokens, [0])
+        env.s.step(180000)   // the other never presses: dropped
+        await settle()
+        assert.equal(env.s.getLobby(code).players.length, 1)
+        assert.equal(seen(back[0], 'lobbyError').length, 1, 'the one left is told why the room is short')
+        const joiner = await env.client()
+        joiner.emit('joinLobby', { code })
+        await settle()
+        assert.equal(seen(joiner, 'lobbyJoined').length, 1, 'the room is open again after the match')
+        back[0].emit('startGame', {})
+        await settle()
+        for (const c of [back[0], joiner]) c.emit('ready', {})
+        await settle()
+        assert.equal(env.s.getLobby(code).state, 'ingame')
+    } finally { await env.close() }
+})
+
+test('ended lobby: the host role goes to a player who came back, not to one who has not pressed PLAY AGAIN', async () => {
+    const env = await setup()
+    try {
+        const { clients, code, lobby } = await lobbyOf(env, 2)
+        const tokens = tokensOf(clients, lobby)
+        const hostIdx = lobby.players.findIndex((p) => p.pid === lobby.host)
+        const otherIdx = 1 - hostIdx
+        endNow(env, code)
+        const back = await playAgain(env, code, clients, tokens, [otherIdx])
+        assert.equal(env.s.getLobby(code).host, lobby.players[otherIdx].pid, 'the one who came back has START')
+        const upd = seen(back[otherIdx], 'lobbyUpdate').pop()
+        assert.equal(upd.players.find((p) => p.id === lobby.players[hostIdx].pid).connected, false, 'the host that has not come back shows as away')
+    } finally { await env.close() }
+})
+
+test('ended lobby: reading the results for 25 s costs nothing: PLAY AGAIN still leads back to the room', async () => {
+    const env = await setup()
+    try {
+        const { clients, code, lobby } = await lobbyOf(env, 2)
+        const tokens = tokensOf(clients, lobby)
+        endNow(env, code)
+        await playAgain(env, code, clients, tokens, [0])
+        env.s.step(25000)
+        await settle()
+        const late = await env.client()
+        late.emit('rejoinLobby', { code, token: tokens[1] })
+        await settle()
+        assert.equal(seen(late, 'lobbyJoined').length, 1)
+        assert.equal(env.s.getLobby(code).players.length, 2)
+    } finally { await env.close() }
 })
