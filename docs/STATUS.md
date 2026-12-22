@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-12-22
 
-**Current phase:** the new game (Phases 1 to 5) is together in the project, on the branch `new-game`. Phase 6 (polish and going live) is next. `main` still holds the old game. All helper agents are stopped.
+**Current phase:** the new game (Phases 1 to 5) is together in the project, on `main` since 2026-12-22 (the old game is commit `2be80c9`). Phase 6 (polish and going live) is next. All helper agents are stopped.
 
 ## What is in
 - Three new maps: Hospital, Lab, Overgrown, with new lighting and effects
@@ -37,7 +37,7 @@
 
 ## Next
 1. Test on a real phone and play with real people
-2. Phase 6: privacy texts, security headers, settings, share link, then merge `new-game` into `main`
+2. Phase 6: privacy texts, security headers, settings, share link
 
 ## Waiting on you
 - Play it and say what feels wrong
@@ -106,3 +106,4 @@ Four character models make up almost all of the download.
 | 2026-12-22 | All agents stopped on the user's request. Their unfinished work was reviewed: hands, feet on the floor, heartbeat setting and shader preparation kept; a stricter hit rule and a second clock removed |
 | 2026-12-22 | Everything moved into the project on the branch `new-game` and pushed to GitHub |
 | 2026-12-22 | Five problems fixed, each by its own agent, then reviewed: voice link, shots, clock after a reload, play again, and a fault in the movement test itself. The testers were stopped on the user's request and the last problems were fixed without agents |
+| 2026-12-22 | New game pushed to `main` on the user's request |
