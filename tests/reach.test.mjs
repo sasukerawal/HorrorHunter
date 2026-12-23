@@ -28,6 +28,7 @@ const { moveAndCollide } = await import('../src/world/collide.js')
 // The body as the constructor sets it; the DOM parts (input, peer mesh) are left out
 Player.prototype._setupInput = () => {}
 Player.prototype._createPeerMesh = () => {}
+Player.prototype._unstick = () => {}   // the flood fill never starts inside a collider
 
 function world(name, quality) {
     const json = load(name)

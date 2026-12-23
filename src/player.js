@@ -635,8 +635,12 @@ export class Player {
         if (this.dashCooldown > 0) this.dashCooldown -= realDt
 
         // ─── ACCEL/FRICTION INTEGRATION (formula: v += (input*accel - v*friction) * dt) ───
-        const friction  = this.isOnGround ? this.groundFriction : this.airFriction
-        const accelMul  = this.isOnGround ? this.groundAccelMul : this.airAccelMul
+        // Faster than walking speed in the air (a dash, or the air itself) fades as on the ground: a jump must not go further than
+        // the server allows (it would pull the player back)
+        const fast = !this.isOnGround && Math.hypot(this.velocity.x, this.velocity.z) > wishSpeed
+        const grip      = this.isOnGround || fast
+        const friction  = grip ? this.groundFriction : this.airFriction
+        const accelMul  = grip ? this.groundAccelMul : this.airAccelMul
         const accelMag  = currentSpeed * accelMul
         const inputForce = this._inputForce.copy(dir).multiplyScalar(accelMag)
         const dragX = this.velocity.x * friction
