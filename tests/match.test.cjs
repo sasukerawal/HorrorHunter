@@ -348,6 +348,25 @@ test('an open door lets a walker through, and only the player next to it may ope
     assert.equal(m.setDoor('p2', 'ambulance-bay+triage', false, T0 + 300)[0].type, 'denied')
 })
 
+test('a door does not close on someone standing in the doorway, and closes when they are clear', () => {
+    const map = require('../shared/maps/hospital.json')
+    for (const who of ['p0', 'p1']) {
+        const m = new Match({ map, players: ['p0', 'p1'], hunterId: 'p0', seed: 3 })
+        m.start(0); if (m.goLive) m.goLive(0)
+        const now = 60000, [key, o] = [...m.prep.openings][0]
+        const p = m.players.get(who), other = m.players.get(who === 'p0' ? 'p1' : 'p0')
+        const at = (pl, d) => { pl.x = o.axis === 'x' ? o.x : o.line + d; pl.z = o.axis === 'x' ? o.line + d : o.z }
+        at(other, 1.5); at(p, 0)
+        m.setDoor(other.id, key, true, now)
+        assert.ok(m.doorOpen.has(key), 'opened')
+        m.setDoor(other.id, key, false, now)
+        assert.ok(m.doorOpen.has(key), who + ' stands in it: stays open')
+        at(p, 0.7)
+        m.setDoor(other.id, key, false, now)
+        assert.ok(!m.doorOpen.has(key), 'clear: closes')
+    }
+})
+
 test('every door on every map stops both roles when closed and lets both through, both ways, when open', () => {
     for (const name of Object.keys(MAPS)) for (const d of MAPS[name].doors) {
         const key = [d.a, d.b].sort().join('+')

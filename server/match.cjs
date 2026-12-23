@@ -150,7 +150,7 @@ const RULES = Object.freeze({
     // Neutral defaults: no head start, no protection. Tuned later by tests/balance.cjs.
     start: { hunterWaitMs: 0, loadMs: 15000 },  // the hunter cannot move, shoot, catch or pull for this long; loading ends at goLive or loadMs after START
     pickups: { rangeM: 1.5, heal: 1 },
-    door: { rangeM: 3 },
+    door: { rangeM: 3, clearM: 0.6 },
     away: { limitMs: 20000 },     // a disconnected player can resume within this time
     // Chase: starts when the hunter sees a prey within startRangeM; ends beyond endRangeM,
     // after lostMs without line of sight, or when the prey hides or goes. Sent to both for music.
@@ -1114,9 +1114,21 @@ class Match {
         const door = this.prep.openings.get(key)
         if (!door) return []
         if (Math.hypot(p.x - door.x, p.z - door.z) > RULES.door.rangeM) return [this._denied(p, 'setDoor', 'too far')]
+        if (!isOpen && this._inDoorway(door)) return [this._denied(p, 'setDoor', 'someone in the doorway')]
         if (isOpen) this.doorOpen.add(key)
         else this.doorOpen.delete(key)
         return [ev(ALL, 'doorChanged', { key, isOpen })]
+    }
+
+    // Someone stands in the open doorway: closing it now would trap them in the panel. clearM leaves room for a few late steps.
+    _inDoorway(o) {
+        for (const p of this.players.values()) {
+            if (!this._alive(p) || p.hidden) continue
+            const along = o.axis === 'x' ? p.x : p.z
+            const across = o.axis === 'x' ? p.z : p.x
+            if (along > o.lo - RULES.door.clearM && along < o.hi + RULES.door.clearM && Math.abs(across - o.line) < RULES.door.clearM) return true
+        }
+        return false
     }
 
     // ─── hunter actions ────────────────────────────────────────
