@@ -68,7 +68,7 @@ const syncMic = () => {
 syncMic()
 onSetting((name) => { if (name === 'mic') syncMic() })
 voice.mayAskMic = () => lobby.micExplained()
-voice.talkHint = () => touchUi ? 'HOLD 🎙 TO TALK' : 'HOLD V TO TALK'
+voice.talkHint = () => touchUi ? 'HOLD 🎙 TO TALK' : '🎙 HOLD V TO TALK'
 
 // Graphics context lost: show a short notice and pause the loop and input until restored
 let contextLost = false

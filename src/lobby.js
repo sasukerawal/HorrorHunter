@@ -256,7 +256,7 @@ export class Lobby {
 
     _noticeHeldLink() {
         if (!this._heldLink) return
-        this._notice(`You are still in your match in room ${this.net.match.code}. The link to room ${this._heldLink} was not used.`)
+        this._notice(`You are still in your match in room ${this.net.match.code}. The link to room ${this._heldLink} was not used.`, 12000)
         this._heldLink = null
     }
 

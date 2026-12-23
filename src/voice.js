@@ -694,7 +694,7 @@ export class VoiceChat {
         if (!this.peerRoles.size)                          { text = '';                      color = '#888' }
         else if (this._micOff)                             { text = '🎙 VOICE: MIC OFF';     color = '#aaa' }
         else if (!this.localStream && this._micDenied)     { text = '🎙 VOICE: NO MIC';      color = '#ff5c7c' }   // the browser or the device refused
-        else if (!this.localStream)                        { text = `🎙 ${this.talkHint?.() ?? 'HOLD V TO TALK'}`; color = '#bbb' }   // nothing is wrong: not used yet
+        else if (!this.localStream)                        { text = this.talkHint?.() ?? '🎙 HOLD V TO TALK'; color = '#bbb' }   // nothing is wrong: not used yet
         else if (this._webrtcLive.size >= this.peerRoles.size) { text = '🎙 VOICE: P2P';     color = '#00ffcc' }
         else if (this._relaySend)                          { text = '🎙 VOICE: RELAY';       color = '#ff9900' }
         else                                               { text = '🎙 VOICE: CONNECTING…'; color = '#888' }

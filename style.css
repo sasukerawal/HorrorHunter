@@ -1823,7 +1823,7 @@ body.pad-on:not(.touch-ui) .kb-only { display: none; }
   transform: translateX(-50%);
   width: max-content;
   max-width: min(560px, 88vw);
-  z-index: 140;
+  z-index: 10010;   /* also over the loading screen: a link that was not used is said there */
   padding: 10px 14px;
   background: rgba(0, 0, 0, 0.85);
   border: 1px solid rgba(0, 255, 204, 0.5);
@@ -1835,7 +1835,9 @@ body.pad-on:not(.touch-ui) .kb-only { display: none; }
   visibility: hidden;
 }
 #game-notice.on { visibility: visible; }
+@media (max-height: 500px) { #game-notice { max-width: 56vw; } }   /* between the meters and the thumb buttons */
 #voice-status { font-size: 0.8rem; }
+@media (pointer: coarse) { #hud-topright #voice-status { margin-top: 36px; } }   /* below the round help button, not under it */
 body.touch-ui .talk-v { display: none; }
 
 /* ==================== REDUCED MOTION (site-wide) ==================== */
