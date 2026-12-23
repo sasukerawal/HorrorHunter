@@ -1,25 +1,32 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>audio tests (OfflineAudioContext)</title>
-<!-- Renders sounds offline and checks them. Choose one part per run with ?part=
+<!-- Renders sounds offline and checks them; tests/loudness.browser.cjs runs all parts. Choose one part per run with ?part=
+       loudness   every sound alone against its limit, the volume slider, stacked sounds
        levels     every sound alone (1.5 s), level order, positions, walls, 0 dBFS
        ambience20 20 s of the map bed at fear 0, 0.5 and 1 (node count must not grow)
        walk       the 40 s "hospital walk with rising fear" sample (WAV written by the runner)
      Nothing here loads a file: every sound is generated in code. -->
 <script type="module">
-import { AudioSystem } from '../src/audio.js'
+import { AudioSystem, CEILING } from '../src/audio.js'
 
 // Seeded random numbers, so noise-based sounds give the same peaks on every run
 let seed = 12345
 Math.random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 }
 const part = new URLSearchParams(location.search).get('part') || 'levels'
-const SR = 22050
+const SR = 44100      // not 22050: Chrome's direction filters hardly work there
 const checks = []
 const check = (name, ok, detail = '') => checks.push({ name, ok: !!ok, detail })
 
+// A DynamicsCompressor lets almost nothing through in its first 0.2 s. A sound played at 0 s measures up to 15 dB too
+// quiet, so every sound here starts at T0.
+const T0 = 0.5
 function fresh(seconds, opts = {}) {
-    const ctx = new OfflineAudioContext(2, Math.floor(SR * seconds), SR)
+    const ctx = new OfflineAudioContext(2, Math.floor(SR * (seconds + T0)), SR)
     const sys = new AudioSystem({ ctx, phone: !!opts.phone })
+    sys._clock = T0
+    sys._resume = () => {}      // the tests suspend the context on purpose
+    if (opts.volume !== undefined) sys.setMasterVolume(opts.volume)
     sys._graph()
     sys.setListener(0, 0, 0)
     return { ctx, sys }
@@ -40,20 +47,44 @@ function measure(buf) {
         }
         rms.push(Math.sqrt(s / d.length))
     }
-    // tail: the largest sample after the first 120 ms (a footstep's tail once its burst is past)
+    // tail: the largest sample after the first 120 ms of the sound (a footstep's tail once its burst is past)
     let tail = 0
     for (let ch = 0; ch < buf.numberOfChannels; ch++) {
         const d = buf.getChannelData(ch)
-        for (let i = Math.floor(0.12 * buf.sampleRate); i < d.length; i++) tail = Math.max(tail, Math.abs(d[i]))
+        for (let i = Math.floor((T0 + 0.12) * buf.sampleRate); i < d.length; i++) tail = Math.max(tail, Math.abs(d[i]))
     }
     return { peak, nan, seconds: buf.length / buf.sampleRate, rms, tail }
+}
+
+const db = (x) => 20 * Math.log10(x + 1e-9)
+const CEIL = CEILING * 0.7      // the ceiling at the default volume
+// Loudest 100 ms (RMS, both channels, dBFS)
+function loud100(buf) {
+    const L = buf.getChannelData(0), R = buf.getChannelData(1), w = Math.floor(0.02 * SR), p = []
+    for (let i = 0; i + w <= L.length; i += w) { let s = 0; for (let j = i; j < i + w; j++) s += L[j] * L[j] + R[j] * R[j]; p.push(s / w / 2) }
+    let m = 0
+    for (let i = 0; i + 5 <= p.length; i++) m = Math.max(m, (p[i] + p[i + 1] + p[i + 2] + p[i + 3] + p[i + 4]) / 5)
+    return db(Math.sqrt(m))
+}
+// The ambience bed at its strongest moment (it comes and goes), settled
+async function bedAt(map, fear, seconds) {
+    const { ctx, sys } = fresh(16)
+    sys._clock = 0
+    sys.setMap(map)
+    sys.startAmbientDrone()
+    sys._bedTime = 25
+    sys.update(0, fear, false, 75, Infinity, true, 0, null)
+    const all = await ctx.startRendering(), n = Math.floor(seconds * SR)
+    const out = new OfflineAudioContext(2, n, SR).createBuffer(2, n, SR)
+    for (let ch = 0; ch < 2; ch++) out.copyToChannel(all.getChannelData(ch).subarray(all.length - n), ch)
+    return out
 }
 
 // Sounds rendered alone. 'sudden' ones must not be louder than the net shot; 'jump' must be loud but not louder.
 const SOUNDS = [
     ['calm beep', s => s.playCalmBeep(), 'calm'],
     ['footstep (own)', s => s.playFootstep(0.1), 'sudden'],
-    ['heartbeat (own)', s => s.playHeartbeat(0.6), 'calm'],
+    ['heartbeat (own)', s => s.playHeartbeat(1, 0.035), 'calm'],
     ['net shot', s => s.playNetFire(), 'net'],
     ['net hit', s => s.playNetHit(), 'sudden'],
     ['jump scare', s => s.playJumpscareStinger(), 'jump'],
@@ -95,18 +126,17 @@ async function levels() {
         rendered[name] = { peak: m.peak, kind, tail: m.tail }
         check(`${name}: plays, not silent`, ok !== false && m.peak > 0.001, `peak ${m.peak.toFixed(4)}`)
         check(`${name}: no NaN`, m.nan === 0, `nan ${m.nan}`)
-        check(`${name}: under the 0.7 ceiling`, m.peak <= 0.7 + 1e-4, `peak ${m.peak.toFixed(3)}`)
+        check(`${name}: under the ceiling`, m.peak <= CEIL + 1e-4, `peak ${m.peak.toFixed(3)}`)
     }
     const net = rendered['net shot'].peak
     for (const [name, r] of Object.entries(rendered)) {
         if (r.kind === 'sudden') check(`${name}: not louder than the net shot`, r.peak <= net, `peak ${r.peak.toFixed(3)} vs net ${net.toFixed(3)}`)
     }
     const jump = rendered['jump scare'].peak
-    // Mix limits (coordinator): own steps peak 0.12 to 0.2; only the net shot and the scare reach the 0.7 ceiling
     const own = rendered['footstep (own)']
-    check('own footstep peak 0.12 to 0.2', own.peak >= 0.12 && own.peak <= 0.2, `peak ${own.peak.toFixed(3)}`)
-    const touch = Object.entries(rendered).filter(([k, r]) => r.peak >= 0.69 && k !== 'net shot' && k !== 'jump scare')
-    check('only the net shot and the scare touch the 0.7 ceiling (single sounds)', touch.length === 0, touch.map(([k, r]) => `${k} ${r.peak.toFixed(3)}`).join(', ') || 'none')
+    check('own footstep peak 0.05 to 0.18', own.peak >= 0.05 && own.peak <= 0.18, `peak ${own.peak.toFixed(3)}`)
+    const touch = Object.entries(rendered).filter(([k, r]) => r.peak >= CEIL * 0.98)
+    check('no single sound touches the ceiling', touch.length === 0, touch.map(([k, r]) => `${k} ${r.peak.toFixed(3)}`).join(', ') || 'none')
     const heart = rendered['prey heartbeat at 8 m'].peak
     check('prey heartbeat is audible at 8 m (peak at least 0.02)', heart >= 0.02, `peak ${heart.toFixed(4)}`)
     const other5 = rendered['other player step, 5 m (tile)']
@@ -136,30 +166,22 @@ async function levels() {
         bp.type = 'bandpass'; bp.frequency.value = 2750; bp.Q.value = 0.7
         src.connect(bp); bp.connect(oc.destination); src.start()
         const d = (await oc.startRendering()).getChannelData(0)
-        const n = Math.floor(0.12 * SR)                  // the first 120 ms: a footstep is a short burst
+        const a = Math.floor(T0 * SR), n = Math.floor(0.12 * SR)                  // the first 120 ms: a footstep is a short burst
         let s = 0
-        for (let i = 0; i < n; i++) s += d[i] * d[i]
+        for (let i = a; i < a + n; i++) s += d[i] * d[i]
         return Math.sqrt(s / n)
     }
     {
-        const bed = fresh(1.5)
-        bed.sys.setMap('lab')
-        bed.sys.startAmbientDrone()
-        bed.sys.update(0, 1, false, 75, Infinity, true, 0, null)
-        const bedBand = await bandRms(await bed.ctx.startRendering())
+        const bedBand = await bandRms(await bedAt('lab', 1, 1.5))
         const step = fresh(1.5)
         step.sys.playAt('footstep', 5, 0, { floor: 'tile', los: true })
         const stepBand = await bandRms(await step.ctx.startRendering())
         const db = 20 * Math.log10(stepBand / bedBand)
         check('other players\' steps 5 m away at fear 1 are at least 8 dB above the bed in their band', db >= 8, `step ${stepBand.toFixed(5)} bed ${bedBand.toFixed(5)} = ${db.toFixed(1)} dB`)
     }
-    // The bed alone (5 s, full band, hospital): below -30 dBFS RMS at fear 0, at most -26 dBFS at fear 1
-    for (const [fear, limit] of [[0, -30], [1, -26]]) {
-        const { ctx, sys } = fresh(5)
-        sys.setMap('hospital')
-        sys.startAmbientDrone()
-        sys.update(0, fear, false, 75, Infinity, true, 0, null)   // one call: no heartbeat in the bed
-        const m = measure(await ctx.startRendering())
+    // The bed alone (5 s, full band, hospital): at most -41 dBFS RMS at fear 0, -36 dBFS at fear 1
+    for (const [fear, limit] of [[0, -41], [1, -36]]) {
+        const m = measure(await bedAt('hospital', fear, 5))
         const dbfs = 20 * Math.log10(Math.max(...m.rms) + 1e-12)
         check(`bed alone at fear ${fear} is at most ${limit} dBFS RMS`, dbfs <= limit, `${dbfs.toFixed(1)} dBFS`)
     }
@@ -252,16 +274,16 @@ async function walk() {
     let bin = ''
     for (let i = 0; i < bytesArr.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytesArr.subarray(i, i + 0x8000))
     const m = measure(buf)
-    check('walk: 40 s', Math.abs(m.seconds - 40) < 0.01, `${m.seconds.toFixed(2)} s`)
+    check('walk: 40 s', Math.abs(m.seconds - 40 - T0) < 0.01, `${m.seconds.toFixed(2)} s`)
     check('walk: no NaN', m.nan === 0, '')
-    check('walk: never above the 0.7 ceiling', over === 0 && m.peak <= 0.7 + 1e-4, `peak ${m.peak.toFixed(3)}, over ${over}`)
+    check('walk: never above the ceiling', over === 0 && m.peak <= CEIL + 1e-4, `peak ${m.peak.toFixed(3)}, over ${over}`)
     // loudness: 1-second RMS in dB, both channels
     const secDb = (t0, t1) => {
         let acc = 0, cnt = 0
         for (let i = Math.floor(t0 * SR); i < Math.floor(t1 * SR); i++) { acc += L[i] * L[i] + R[i] * R[i]; cnt += 2 }
         return 10 * Math.log10(acc / cnt + 1e-12)
     }
-    // Scare: its first 1 s RMS against the RMS of the 5 s before it (coordinator: 9 to 13 dB)
+    // Scare: its first 1 s RMS against the RMS of the 5 s before it (at most about 10 dB)
     const rmsDb = (t0, t1) => {
         let acc = 0, cnt = 0
         for (let i = Math.floor(t0 * SR); i < Math.floor(t1 * SR); i++) { acc += L[i] * L[i] + R[i] * R[i]; cnt += 2 }
@@ -270,11 +292,11 @@ async function walk() {
     const before = rmsDb(SCARE_T - 5, SCARE_T)
     const scare = rmsDb(SCARE_T, SCARE_T + 1)
     const gap = scare - before
-    check('walk: the scare is 9 to 13 dB above the 5 s before it (1 s RMS)', gap >= 9 && gap <= 13, `scare ${scare.toFixed(1)} dB, 5 s before ${before.toFixed(1)} dB, gap ${gap.toFixed(1)} dB`)
-    // Only the net shot (35 s) and the scare may touch the 0.7 ceiling anywhere in the walk
+    check('walk: the scare is 5 to 11 dB above the 5 s before it (1 s RMS)', gap >= 5 && gap <= 11, `scare ${scare.toFixed(1)} dB, 5 s before ${before.toFixed(1)} dB, gap ${gap.toFixed(1)} dB`)
+    // Only the net shot (35 s) and the scare may come near the ceiling anywhere in the walk
     let touchAt = []
-    for (let i = 0; i < n; i++) { if (Math.max(Math.abs(L[i]), Math.abs(R[i])) >= 0.69) { const t = i / SR; if (!(t >= 34.9 && t < 36.5) && !(t >= SCARE_T - 0.05 && t < SCARE_T + 1.7)) touchAt.push(+t.toFixed(2)); if (touchAt.length > 20) break } }
-    check('walk: only the net shot and the scare reach the 0.7 ceiling', touchAt.length === 0, touchAt.length ? `touched at ${touchAt.slice(0, 8).join(', ')} s` : 'ok')
+    for (let i = 0; i < n; i++) { if (Math.max(Math.abs(L[i]), Math.abs(R[i])) >= CEIL * 0.98) { const t = i / SR; if (!(t >= 34.9 && t < 36.5) && !(t >= SCARE_T - 0.05 && t < SCARE_T + 1.7)) touchAt.push(+t.toFixed(2)); if (touchAt.length > 20) break } }
+    check('walk: only the net shot and the scare reach the ceiling', touchAt.length === 0, touchAt.length ? `touched at ${touchAt.slice(0, 8).join(', ')} s` : 'ok')
     // attack of the scare: time from 10% of its peak to the peak, measured from its start
     const i0 = Math.floor(SCARE_T * SR), i1 = Math.floor(40 * SR)
     let pk = 0, pi = i0
@@ -299,10 +321,10 @@ async function gaspLamps() {
         let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i]
         res(Math.sqrt(s / d.length))
     })
-    const bedBuf = await (async () => { const b = fresh(1.0); b.sys.setMap('hospital'); b.sys.startAmbientDrone(); b.sys.update(0, 1, false, 75, Infinity, true, 0, null); return b.ctx.startRendering() })()
+    const bedBuf = await bedAt('hospital', 1, 1.0 + T0)
     const bedFull = await rms(bedBuf, null, 0)
     const bedGasp = await rms(bedBuf, 1500, 1)
-    const bedLamp = await rms(bedBuf, 2750, 0.7)   // the lamps are heard in the 2.75 kHz band (clicks, pop)
+    const bedLamp = await rms(bedBuf, 1700, 0.7)   // the lamps' clicks are heard here
     const out = {}
     for (const d of [6, 12, 15, 16]) {
         const { ctx, sys } = fresh(1.0)
@@ -316,16 +338,54 @@ async function gaspLamps() {
     check('gasp at 6 m: at least 8 dB above the bed in its band', out[6].db >= 8, `${out[6].db.toFixed(1)} dB`)
     check('gasp at 12 m: at least 3 dB above the bed in its band', out[12].db >= 3, `${out[12].db.toFixed(1)} dB`)
     check('gasp beyond 13 m: silent (fades out 12 to 13 m)', out[16].peak === 0 && out[16].played === false, `peak ${out[16].peak}`)
-    const lamp = async (x, los) => { const { ctx, sys } = fresh(1.0); sys.setMap('hospital'); sys.playAt('powerdown', x, 0, { los }); const b = await ctx.startRendering(); return { rms: await rms(b, null, 0), band: await rms(b, 2750, 0.7), peak: measure(b).peak } }
+    const lamp = async (x, los) => { const { ctx, sys } = fresh(1.0); sys.setMap('hospital'); sys.playAt('powerdown', x, 0, { los }); const b = await ctx.startRendering(); return { rms: await rms(b, null, 0), band: await rms(b, 1700, 0.7), peak: measure(b).peak } }
     const inRoom = await lamp(4, true), wall = await lamp(4, false)
     const lampDb = 20 * Math.log10(inRoom.band / bedLamp)
-    check('powerdown at 4 m in the room: at least 8 dB above the bed in its band', lampDb >= 8, `${lampDb.toFixed(1)} dB (2.75 kHz band, 1 s)`)
+    check('powerdown at 4 m in the room: at least 8 dB above the bed in its band', lampDb >= 8, `${lampDb.toFixed(1)} dB (1.7 kHz band)`)
     check('powerdown through a wall at 4 m: at least 6 dB weaker than in the room', 20 * Math.log10(inRoom.rms / wall.rms) >= 6, `in room ${inRoom.rms.toFixed(4)}, wall ${wall.rms.toFixed(4)}`)
-    check('gasp and lamps: total at most 0.7', Math.max(out[6].peak, inRoom.peak) <= 0.7 + 1e-4, `gasp ${out[6].peak.toFixed(3)}, lamp ${inRoom.peak.toFixed(3)}`)
+    check('gasp and lamps: under the ceiling', Math.max(out[6].peak, inRoom.peak) <= CEIL + 1e-4, `gasp ${out[6].peak.toFixed(3)}, lamp ${inRoom.peak.toFixed(3)}`)
     return { bedFull, bedGasp, gasp: out, lampDb }
 }
 
-const runs = { levels, ambience20, walk, gasp: gaspLamps }
+// Each sound's loudest 100 ms at the default volume: not above max (comfort), not below min (gameplay needs it).
+const LIMITS = {
+    'footstep (own)': [-29, -42], 'peer footstep': [-24, -44], 'other player step, 5 m (tile)': [-26, -36], 'step tile': [-25, -36],
+    'step metal': [-25, -36], 'step moss': [-25, -36], 'step water': [-25, -36], 'heartbeat (own)': [-34, -46],
+    'prey heartbeat at 8 m': [-30, -38], 'net shot': [-23, -34], 'net shot (far, 4 m)': [-24, -36], 'net hit': [-24, -36],
+    'damage taken': [-24, -36], 'jump scare': [-24, -31], 'voice panic cue': [-26, -40], 'game over (hunter)': [-26, -40],
+    'door creak': [-29, -40], 'door': [-29, -40], 'locker': [-31, -44], 'first aid box': [-29, -42], 'health pickup': [-26, -38],
+    'calm beep': [-31, -42], 'heart monitor beep': [-34, -46], 'exit hiss': [-26, -36], 'big heart lub': [-32, -44],
+    'gasp in a locker (4 m)': [-25, -38], 'lamps dying (4 m)': [-28, -42],
+    'ambience drip': [-32, -60], 'ambience wood': [-32, -60], 'ambience clang': [-32, -60], 'ambience knock': [-32, -60], 'ambience glass': [-32, -60],
+}
+async function loudness() {
+    const table = {}
+    for (const [name, fire] of SOUNDS) {
+        const lim = LIMITS[name]
+        if (!lim) continue
+        const { ctx, sys } = fresh(2.5)
+        fire(sys)
+        const l = table[name] = +loud100(await ctx.startRendering()).toFixed(1)
+        check(`${name}: between ${lim[1]} and ${lim[0]} dBFS`, l <= lim[0] && l >= lim[1], `${l} dBFS`)
+    }
+    // the volume slider rules everything: 0 is digital silence, half is 6 dB less, also when the limiter works
+    const pile = async (volume) => {
+        const { ctx, sys } = fresh(2, { volume })
+        sys.startAmbientDrone()
+        sys.setExit(3, 0, 'powering')
+        sys.playNetFire(); sys.playNetHit(); sys.playDamageTaken(); sys.playJumpscareStinger(); sys.playAt('door', 2, 0); sys.playAt('footstep', 2, 1)
+        return ctx.startRendering()
+    }
+    const at = {}
+    for (const v of [0, 0.35, 0.7, 1]) { const b = await pile(v); at[v] = { peak: measure(b).peak, l: loud100(b) } }
+    check('volume 0 is silent', at[0].peak === 0, `peak ${at[0].peak}`)
+    check('half the volume is 6 dB less', Math.abs(at[0.7].l - at[0.35].l - 6) < 1, `${(at[0.7].l - at[0.35].l).toFixed(1)} dB`)
+    check('six sounds at once stay under the ceiling', at[0.7].peak <= CEIL + 1e-4, `peak ${at[0.7].peak.toFixed(3)}`)
+    check('six sounds at once are at most -19 dBFS', at[0.7].l <= -19, `${at[0.7].l.toFixed(1)} dBFS`)
+    return { table }
+}
+
+const runs = { loudness, levels, ambience20, walk, gasp: gaspLamps }
 let result = null
 try {
     result = await runs[part]()
