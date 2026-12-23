@@ -14,7 +14,7 @@
 //   fire(id, { dx, dz, lagMs }, now) hunter net shot from the server-known position
 //   catchPrey(id, targetId, now)     close-range catch
 //   hide(id, lockerKey, now) / leaveLocker(id, now) / pullPrey(hunterId, lockerKey, now)
-//   phase(id, now)                   prey phase: walls ignored while it lasts
+//   phase(id, now, from?)            prey phase: walls with a room behind them can be crossed while it lasts (shared/phase.js)
 //   pickup(id, pickupKey, now)       health pickup, applied once
 //   escape(id, now)                  prey escapes from the open exit room
 //   noise(id, amount, now) / setDarkness(id, level, now)   no effect (kept so old pages do not break)
@@ -29,6 +29,7 @@ const FLOORS = require('../shared/floors.json')         // loud and quiet rooms;
 const PUBLIC = require('../shared/rules-public.json')   // numbers the client shows too (help overlay); one source
 const PREY_BODY = require('../shared/prey-body.json')   // measured cat body; see the file
 const HEART = require('./heart.cjs')
+const PHASE = require('../shared/phase.js')             // which walls a phase can cross; the page uses the same file
 
 // Every tunable lives here. Times are ms, distances metres, speeds m/s.
 const RULES = Object.freeze({
@@ -143,7 +144,12 @@ const RULES = Object.freeze({
         rattleIntervalMs: 1200,
         exitOffsetM: 0.8,         // where a prey lands when they come out
     },
-    phase: { durationMs: 1500, cooldownMs: 10000 },   // no fear requirement (owner-approved)
+    phase: {
+        durationMs: 1500, cooldownMs: 10000,   // no fear requirement (owner-approved)
+        finishMs: 400,            // after the phase: whoever is in a wall may still step out of it, then the server puts them out
+        earlyMs: 250,             // uneven delay: a phase this early is accepted, but the next one is not earlier for it
+        fromM: 2,                 // how far from the server's position the page may say the prey stands (reports are 50 ms apart)
+    },
     stamina: { max: 100, phaseCost: 20, regenPerSec: 8 },   // as in src/player.js
     escape: { holdMs: 5000 },     // stay inside the open exit room this long; leaving resets it
     jumpscare: { rangeM: 2.4, fearMin: 0.55, stunMs: 2000, cooldownMs: 18000 },   // the prey's main defence at close range
@@ -340,7 +346,7 @@ function newPlayer(id) {
         runSince: null, monitorCalmUntil: 0, loudAt: -Infinity, heartSentAt: -Infinity, heartSentBpm: null,
         left: false, escaped: false, awayAt: null,
         stamina: RULES.stamina.max, escapeStart: null, jumpReadyAt: 0,
-        hidden: null, phasingUntil: 0, phaseReadyAt: 0,
+        hidden: null, phasingUntil: 0, phaseReadyAt: 0, phaseOutAt: null,
         netReadyAt: 0, catchReadyAt: 0, invulnUntil: 0, slowUntil: 0,
         stunnedUntil: 0, hideReadyAt: 0,
         bank: 0, bankAt: 0, bank10: 0, lastMoveAt: 0, lastDataT: 0, lastCorrAt: -1e9, epoch: 0,
@@ -945,6 +951,7 @@ class Match {
         this._updateChase(hunter, now, events)
         this._updateBreath(now, events)
         this._updateBlackout(now, events)
+        this._updatePhases(now, events)
 
         if (hunterAlive && now - this.lastPulseAt >= RULES.pulse.intervalMs) {
             this.lastPulseAt = now
@@ -1013,11 +1020,10 @@ class Match {
         const ry = fin(data.ry) ? data.ry : p.ry
         const diag = CORRECTION_LOG ? { prevReq: { x: p.reqX, z: p.reqZ }, acc0: { x: p.x, z: p.z }, bankAt: p.bankAt, lastT: p.lastDataT } : null
         this._accrue(p, now)
-        const phasing = p.phasingUntil > now
         let room = this._roomAt(x, z)
         let dist = Math.hypot(x - p.x, z - p.z)
         if (room === null) return [this._correction(p, 'outside', dist)]
-        if (!phasing && this._blocked(p.x, p.z, x, z, (k) => this._gateOpen(k))) {
+        if (this._blocked(p.x, p.z, x, z, (k) => this._gateOpen(k)) && !this._phasePass(p, x, z, now)) {
             // a wall, unless the move would pass with every door open: then the closed door was in the way
             const doorWay = !this._blocked(p.x, p.z, x, z, () => true)
             return [this._correction(p, doorWay ? 'door' : 'wall', dist)]
@@ -1071,6 +1077,66 @@ class Match {
         }
         out.push(ev(PREY, 'peerMoved', { id: p.id, x: p.x, z: p.z, ry }))
         return out
+    }
+
+    // ─── phase: which walls it opens (shared/phase.js) ─────────
+
+    _phaseGeo() {
+        const openings = this.prep.openings
+        return {
+            rooms: this.prep.rooms,
+            free: () => true,   // the furniture is the page's part
+            passage: (axis, line, s) => {
+                for (const o of openings.values()) {
+                    if (o.axis === axis && Math.abs(o.line - line) < 0.01 && s - PHASE.BODY >= o.lo && s + PHASE.BODY <= o.hi && this._gateOpen(o.key)) return true
+                }
+                return false
+            },
+        }
+    }
+
+    // May this prey cross the wall between it and (x, z)? Only while it phases, only into a room right behind that wall.
+    // Shortly after the phase only to finish: from inside the wall, or when its last report was over there already.
+    _phasePass(p, x, z, now) {
+        if (p.phaseOutAt === null || now > p.phasingUntil + RULES.phase.finishMs || p.role !== 'prey') return false
+        const room = (px, pz) => PHASE.roomOf(this.prep.rooms, px, pz)
+        const b = room(x, z)
+        if (p.phasingUntil <= now && !this._inWall(p.x, p.z) && (!b || room(p.reqX, p.reqZ) !== b)) return false
+        const a = room(p.x, p.z)
+        if (!a || !b || (a !== b && !PHASE.shareWall(a, b))) return false
+        const n = Math.ceil(Math.hypot(x - p.x, z - p.z) / 0.2)
+        for (let i = 1; i < n; i++) if (!room(p.x + (x - p.x) * i / n, p.z + (z - p.z) * i / n)) return false   // never through the outside
+        return true
+    }
+
+    // Is a body at (x, z) inside a wall or a closed door? (5 cm of overlap is rounding, not a wall)
+    _inWall(x, z) {
+        for (const w of this.prep.walls) {
+            if (w.gate !== null && this._gateOpen(w.gate)) continue
+            const h = (w.gate === null ? PHASE.WALL_HALF : 0.05) + PHASE.BODY - 0.05
+            const alongX = w.az === w.bz
+            if (Math.abs(alongX ? z - w.az : x - w.ax) >= h) continue
+            const s = alongX ? x : z, e = PHASE.BODY - 0.05
+            if (s > (alongX ? w.ax : w.az) - e && s < (alongX ? w.bx : w.bz) + e) return true
+        }
+        return false
+    }
+
+    // The phase is over and nobody stays in a wall: whoever is still in one goes to the nearest side
+    _updatePhases(now, events) {
+        for (const p of this.players.values()) {
+            if (p.phaseOutAt === null || now < p.phaseOutAt) continue
+            // the accepted position only trails a player who is out already: it catches up by itself
+            const trails = p.awayAt === null && (p.x !== p.reqX || p.z !== p.reqZ) && !this._inWall(p.reqX, p.reqZ)
+            if (trails && now < p.phaseOutAt + RULES.phase.finishMs) continue
+            p.phaseOutAt = null
+            if (p.hidden || !this._alive(p) || !this._inWall(p.x, p.z)) continue
+            const s = PHASE.nearestStand(this._phaseGeo(), p.x, p.z)
+            const off = Math.hypot(s.x - p.x, s.z - p.z)
+            this._setPos(p, s.x, s.z)
+            p.room = this._roomAt(s.x, s.z)
+            events.push(this._correction(p, 'phase end', off))
+        }
     }
 
     // HH_CORRECTION_LOG only: one line per speed correction, with the state and numbers behind it. No ids.
@@ -1484,16 +1550,26 @@ class Match {
 
     // ─── prey actions ──────────────────────────────────────────
 
-    phase(id, now) {
+    // from: { x, z, dx, dz } where the page says the prey stands and goes; used only near the server's own position
+    phase(id, now, from = null) {
         if (!this._ready(now) || !this._live()) return []
         const p = this._player(id)
         if (!p || p.role !== 'prey' || !this._canAct(p) || p.hidden) return []
         if (p.phasingUntil > now) return []
-        if (p.phaseReadyAt > now) return [this._denied(p, 'phase', 'cooldown')]
+        if (p.phaseReadyAt > now + RULES.phase.earlyMs) return [this._denied(p, 'phase', 'cooldown')]
         if (p.stamina < RULES.stamina.phaseCost) return [this._denied(p, 'phase', 'stamina')]
+        const near = from && Math.hypot(from.x - p.x, from.z - p.z) <= RULES.phase.fromM &&
+            !this._blocked(p.x, p.z, from.x, from.z, (k) => this._gateOpen(k))
+        const at = near ? from : p
+        const way = from || { dx: -Math.sin(p.ry), dz: -Math.cos(p.ry) }
+        const { refused } = PHASE.probePhase(this._phaseGeo(), at.x, at.z, way.dx, way.dz)
+        if (refused) return [this._denied(p, 'phase', refused)]   // nothing behind this wall: no cost
         p.stamina -= RULES.stamina.phaseCost
         p.phasingUntil = now + RULES.phase.durationMs
-        p.phaseReadyAt = now + RULES.phase.cooldownMs
+        p.phaseOutAt = p.phasingUntil + RULES.phase.finishMs
+        p.phaseReadyAt = Math.max(now, p.phaseReadyAt) + RULES.phase.cooldownMs
+
+
         return [ev(ALL, 'phaseStarted', { id: p.id, ms: RULES.phase.durationMs })]
     }
 

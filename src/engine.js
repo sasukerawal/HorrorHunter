@@ -845,6 +845,12 @@ export class Engine {
         return entries
     }
 
+    // The colliders of one room (its walls and doors too), whatever doors are open. For src/phase.js.
+    collisionEntriesOf(roomName) {
+        if (this._collisionCacheDirty) this._rebuildCollisionCache()
+        return this._collisionEntriesByRoom.get(roomName) ?? this._globalCollisionEntries
+    }
+
     getCollisionMeshListNear(pos) {
         return this.getCollisionEntriesNear(pos).map(entry => entry.mesh)
     }

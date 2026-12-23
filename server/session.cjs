@@ -743,7 +743,12 @@ function attachSession(io, options = {}) {
             return act(socket, (m, pid, now) => m.pullPrey(pid, d.lockerKey, now))
         })
 
-        handle(socket, 'phase', () => act(socket, (m, pid, now) => m.phase(pid, now)))
+        // phase: where the prey stands and the way it goes, optional; the server checks both against its own position
+        handle(socket, 'phase', (d) => {
+            if (!isObj(d) || d.x === undefined) return act(socket, (m, pid, now) => m.phase(pid, now))
+            if (!isNum(d.x, -200, 200) || !isNum(d.z, -200, 200) || !isNum(d.dx, -1.001, 1.001) || !isNum(d.dz, -1.001, 1.001)) return false
+            return act(socket, (m, pid, now) => m.phase(pid, now, { x: d.x, z: d.z, dx: d.dx, dz: d.dz }))
+        })
 
         // decoy: the target point only; the server clamps the landing, checks walls and glass, and counts the throw
         handle(socket, 'decoy', (d) => {
