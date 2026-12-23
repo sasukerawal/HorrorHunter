@@ -184,7 +184,9 @@ test('random play with 0 to 200 ms delay: no corrections, always free, server ag
     let seed = 11
     const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
     const RUNS = Number(process.env.PHASE_RUNS || 400), n = { runs: 0, phases: 0, refused: 0, 'walls crossed': 0, corrections: 0 }
-    const bad = [], jumped = []   // jumped: a dash in a jump runs over the server's speed limit, and a jump at a vent is refused; both also without a phase
+    const bad = [], jumped = []
+    // jumped, counted but not failed: a dash with a jump over 12 m of free floor breaks the server's speed limit, as often
+    // without a phase as with one; a wall only stops such a run earlier. Also a jump while in a vent (refused by the server)
     for (const id of IDS) {
         const W = worlds[id], map = MAPS[id]
         for (const d of W.engine.doors) W.setDoor(d, rand() < 0.4)
@@ -218,6 +220,7 @@ test('random play with 0 to 200 ms delay: no corrections, always free, server ag
         for (const d of W.engine.doors) W.setDoor(d, false)
     }
     say(t, { ...n, 'runs with corrections': bad.length, 'the same in runs with jumps': jumped.length })
+    assert.deepEqual(jumped.filter((q) => /: .*(jump \d|phase end|wall)/.test(q)).slice(0, 5), [], 'a jump in a wall lifts nobody')
     assert.deepEqual(bad.slice(0, 5), [], `${bad.length} runs with corrections`)
 })
 
