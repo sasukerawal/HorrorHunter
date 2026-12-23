@@ -1,0 +1,24 @@
+# The hunter's net gun and flashlight, first-person size. Metres. Sculta axes: +Y = forward (muzzle), +Z = up.
+def tubey(r, y0, y1, s=20) = cyl(r, y1 - y0, segs=s, axis=y, at=(0, (y0 + y1) / 2, 0))
+def ring4(r, y) = [(r * cos(pi / 4 + i * pi / 2), y, r * sin(pi / 4 + i * pi / 2)) for i in range(4)]
+
+# ---- net gun: steel body ----
+_recv = box(0.046, 0.17, 0.052, at=(0, -0.055, 0)) | bevel(all, 0.006) | cut(box(0.06, 0.07, 0.006, at=(0, -0.05, 0.012)))
+gun_body = _recv | mat("steel", color=(0.20, 0.24, 0.26), metallic=0.7, roughness=0.45)
+gun_barrel = tubey(0.021, 0.02, 0.27) | mat("barrel", color=(0.10, 0.13, 0.15))
+# shroud round the barrel with cooling slots
+gun_shroud = pipe(0.030, 0.0245, 0.13, segs=24) | rot(90, 0, 0) | move(0, 0.115, 0) | cut([box(0.08, 0.016, 0.011, at=(0, 0.075 + i * 0.027, 0)) for i in range(4)]) | cut([box(0.011, 0.016, 0.08, at=(0, 0.075 + i * 0.027, 0)) for i in range(4)]) | mat("shroud", color=(0.11, 0.21, 0.22))
+gun_collar = tubey(0.034, 0.028, 0.046, 24) | mat("collar", color=(0.42, 0.44, 0.44))
+# flared muzzle that holds the folded net, with four weights
+gun_muzzle = revolve([(0.0225, 0), (0.026, 0), (0.044, 0.055), (0.044, 0.066), (0.037, 0.066), (0.037, 0.055), (0.0225, 0.012)], segs=24) | rot(-90, 0, 0) | move(0, 0.255, 0) | mat("muzzle", color=(0.30, 0.33, 0.34))
+gun_weights = [cyl(0.0085, 0.046, segs=10, axis=y, at=p) for p in ring4(0.047, 0.300)] | mat("weights", color=(0.43, 0.35, 0.22))
+gun_arms = [box(0.012, 0.014, 0.012, at=p) for p in ring4(0.041, 0.304)] | mat("arms", color=(0.20, 0.22, 0.23))
+gun_net = [torus(0.010 + i * 0.008, 0.0022, segs=16, rings=5) | rot(90, 0, 0) | move(0, 0.306 - i * 0.002, 0) for i in range(3)] | mat("net", color=(0.55, 0.52, 0.42))
+# gas bottle under the barrel
+gun_gas = tubey(0.017, 0.03, 0.15, 16) | bevel(sharp, 0.005) | move(0, 0, -0.045) | mat("gas", color=(0.31, 0.12, 0.09))
+gun_clamp = box(0.014, 0.012, 0.03, at=(0, 0.06, -0.028)) | add(box(0.014, 0.012, 0.03, at=(0, 0.125, -0.028))) | mat("clamp", color=(0.30, 0.31, 0.32))
+# sight, bolts, grip and trigger guard
+gun_sight = box(0.010, 0.09, 0.008, at=(0, -0.05, 0.029)) | add(box(0.005, 0.008, 0.014, at=(0, -0.012, 0.036))) | mat("sight", color=(0.12, 0.13, 0.14))
+gun_bolts = [cyl(0.0045, 0.052, segs=6, axis=x, at=(0, -0.12 + i * 0.045, -0.014)) for i in range(3)] | mat("bolts", color=(0.55, 0.53, 0.48))
+gun_grip = box(0.032, 0.044, 0.085, at=(0, 0, -0.035)) | bevel(vertical, 0.008) | rot(-14, 0, 0) | move(0, -0.118, -0.018) | mat("grip", color=(0.09, 0.085, 0.08))
+gun_guard = arc_tube(center=(0, 0, 0), rx=0.024, rz=0.02, start=0, end=180, r=0.003) | rot(0, 180, 0) | rot(0, 0, 90) | move(0, -0.065, -0.026) | mat("guard", color=(0.18, 0.19, 0.20))

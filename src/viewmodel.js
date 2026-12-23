@@ -1,11 +1,24 @@
 // src/viewmodel.js — Procedural First-Person Viewmodels (Net Gun + Flashlight)
 import * as THREE from 'three'
-import { handGeometry } from './figures.js'
+import { handGeometry, bakedGeometry } from './figures.js'
+import { netgun, flashlight } from './viewmodel.data.js'
 import { getSetting } from './settings.js'
 import { handScale } from './fov.js'
 
-// Share of its own light for the hunter's gun and flashlight: a dim, faint body in the dark (the room is not lit by it)
-const VM_EMISSIVE = 0.25
+// The hunter's gun, flashlight and hands carry a little light of their own, so they can be seen in the dark (the room is
+// not lit by it). It is shaded as if it came from above and keeps the painted colours: a flat glow would hide every edge.
+const VM_GLOW = 0.5
+function heldMaterial(roughness, metalness) {
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness })
+    mat.onBeforeCompile = heldGlow
+    return mat
+}
+function heldGlow(shader) {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `
+        float heldTop = 0.5 + 0.5 * dot(normal, normalize(vec3(-0.35, 0.8, 0.45)));
+        vec3 heldPaint = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, 0.5);   // grimy, not bright paint
+        totalEmissiveRadiance += heldPaint * (${VM_GLOW.toFixed(2)} * (0.12 + 0.88 * heldTop * heldTop));`)
+}
 
 // The gun and hands reach further than the player's own radius, so a door or wall right in front would cover them.
 // They are drawn into the nearest slice of the depth range: always in front of the room, still right among themselves.
@@ -39,84 +52,34 @@ export class Viewmodel {
         camera.add(this.group)
     }
 
-    // ── HUNTER: NET GUN ──
+    // ── HUNTER: NET GUN ── (modelled in tools/netgun.sculta, baked by tools/bake-viewmodel.mjs; one draw, plus the glow ring)
     _buildNetGun() {
         const gunGroup = new THREE.Group()
+        const mat = heldMaterial(0.45, 0.35)
+        gunGroup.add(new THREE.Mesh(bakedGeometry(netgun), mat))
 
-        // Barrel — long dark cyan cylinder
-        const barrelGeo = new THREE.CylinderGeometry(0.025, 0.03, 0.45, 8)
-        // A faint light of their own (emissive: no light reaches the room; the hunter sees the gun in the dark)
-        const barrelMat = new THREE.MeshStandardMaterial({
-            color: '#115566',
-            emissive: '#1d4d59',
-            emissiveIntensity: VM_EMISSIVE,
-            roughness: 0.4,
-            metalness: 0.7
-        })
-        const barrel = new THREE.Mesh(barrelGeo, barrelMat)
-        barrel.rotation.x = Math.PI / 2
-        barrel.position.set(0, 0, -0.1)
-        gunGroup.add(barrel)
-
-        // Muzzle cage — wireframe torus at the tip
-        const muzzleGeo = new THREE.TorusGeometry(0.04, 0.01, 6, 8)
-        const muzzleMat = new THREE.MeshBasicMaterial({
-            color: '#00ffcc',
-            wireframe: true
-        })
-        const muzzle = new THREE.Mesh(muzzleGeo, muzzleMat)
-        muzzle.position.set(0, 0, -0.34)
-        gunGroup.add(muzzle)
-        this._muzzleMesh = muzzle
-
-        // Stock / grip — small box behind
-        const gripGeo = new THREE.BoxGeometry(0.04, 0.08, 0.06)
-        const gripMat = new THREE.MeshStandardMaterial({ color: '#222222', emissive: '#2a2a2a', emissiveIntensity: VM_EMISSIVE, roughness: 0.9 })
-        const grip = new THREE.Mesh(gripGeo, gripMat)
-        grip.position.set(0, -0.04, 0.12)
-        gunGroup.add(grip)
-
-        // Cyan glow ring on barrel
-        const ringGeo = new THREE.TorusGeometry(0.032, 0.005, 6, 12)
-        const ringMat = new THREE.MeshBasicMaterial({ color: '#00ffcc' })
-        const ring = new THREE.Mesh(ringGeo, ringMat)
-        ring.position.set(0, 0, -0.06)
+        // Glow ring where the shroud meets the barrel; it flashes white on a shot
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0265, 0.0035, 6, 20), new THREE.MeshBasicMaterial({ color: '#00ffcc' }))
+        ring.position.set(0, 0, -0.184)
         gunGroup.add(ring)
+        this._muzzleMesh = ring
 
         this.group.add(gunGroup)
         this._gunGroup = gunGroup
     }
 
-    // ── HUNTER: FLASHLIGHT (left hand) ──
+    // ── HUNTER: FLASHLIGHT (left hand) ── (tools/flashlight.sculta)
     _buildFlashlight() {
         const flGroup = new THREE.Group()
+        const mat = heldMaterial(0.6, 0.3)
+        flGroup.add(new THREE.Mesh(bakedGeometry(flashlight), mat))
 
-        // Body — rugged grey cylinder
-        const bodyGeo = new THREE.CylinderGeometry(0.025, 0.02, 0.2, 8)
-        const bodyMat = new THREE.MeshStandardMaterial({
-            color: '#555555',
-            emissive: '#3a3a3a',
-            emissiveIntensity: VM_EMISSIVE,
-            roughness: 0.7,
-            metalness: 0.4
-        })
-        const body = new THREE.Mesh(bodyGeo, bodyMat)
-        body.rotation.x = Math.PI / 2
-        flGroup.add(body)
-
-        // Glass tip — semi-transparent emissive cap
-        const tipGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.03, 8)
-        const tipMat = new THREE.MeshStandardMaterial({
-            color: '#ffeecc',
-            emissive: '#ffeeaa',
-            emissiveIntensity: 0.8,
-            transparent: true,
-            opacity: 0.7,
-            roughness: 0.1
-        })
-        const tip = new THREE.Mesh(tipGeo, tipMat)
+        // Glass: glows softly
+        const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.0268, 0.0268, 0.004, 20), new THREE.MeshStandardMaterial({
+            color: '#ffeecc', emissive: '#ffeeaa', emissiveIntensity: 0.8, transparent: true, opacity: 0.7, roughness: 0.1
+        }))
         tip.rotation.x = Math.PI / 2
-        tip.position.set(0, 0, -0.11)
+        tip.position.set(0, 0, -0.1)
         flGroup.add(tip)
         this._flashlightTip = tip
 
@@ -129,7 +92,7 @@ export class Viewmodel {
     // ── HUNTER: HANDS (baked in tools/bake-figures.mjs). The gun hand is part of the gun, so it kicks back with it;
     // the lamp hand is not moved by the recoil. One mesh per hand: two draw calls.
     _buildHunterHands() {
-        const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, emissive: '#2a1210', emissiveIntensity: VM_EMISSIVE })
+        const mat = heldMaterial(0.9, 0)
         this._gunGroup.add(new THREE.Mesh(handGeometry('hunterHands', 'right'), mat))
         this.group.add(new THREE.Mesh(handGeometry('hunterHands', 'left'), mat))
     }

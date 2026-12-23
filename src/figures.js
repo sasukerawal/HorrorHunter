@@ -25,8 +25,11 @@ function geometry(name) {
 }
 
 // A first-person hand (viewmodel space, metres): a static, unskinned piece of the baked hands. name is 'preyHands' or 'hunterHands', side 'left' or 'right'.
-export function handGeometry(name, side) {
-    const d = DATA[name][side], g = new THREE.BufferGeometry()
+export function handGeometry(name, side) { return bakedGeometry(DATA[name][side]) }
+
+// Any static baked piece (hands, viewmodel.data.js)
+export function bakedGeometry(d) {
+    const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(new Int16Array(bytes(d.pos).buffer), (v) => v / 1e4), 3))
     g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(bytes(d.nor).buffer), 3, true))
     g.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(bytes(d.col), (v) => (v / 255) ** 2.2), 3))
