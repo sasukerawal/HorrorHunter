@@ -4,6 +4,7 @@
 'use strict'
 
 const crypto = require('crypto')
+const net = require('net')
 const { Match, RULES } = require('./match.cjs')
 
 const MAPS = {
@@ -35,6 +36,9 @@ const DEFAULTS = {
     snapshotEvery: 4,         // a state snapshot every 4 ticks (200 ms) to each player
     autoTick: true,
     maxLobbies: 100,
+    maxLobbiesPerAddress: 20,   // one address cannot fill all the rooms
+    maxSocketsPerAddress: 100,  // a school or a phone network shares an address, so this is generous
+    maxTickErrors: 20,          // a room whose tick fails this many times in a row (1 s) is closed
     maxPlayers: RULES.players.max,
     joinFailLimit: 10,
     joinFailWindowMs: 60 * 1000,
@@ -57,12 +61,25 @@ const isId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 64
 
 const RESULTS_LIMIT_MS = 180000   // how long a player may stay on the results screen and keep the place in the room
 
+// One IPv6 connection usually owns a whole /64 block, so its addresses count as one
+function addressKey(addr) {
+    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(addr)
+    if (mapped) return mapped[1]
+    if (!net.isIPv6(addr)) return addr
+    const [head, tail] = addr.toLowerCase().split('%')[0].split('::')
+    const a = head ? head.split(':') : []
+    const b = tail ? tail.split(':') : []
+    const full = tail === undefined ? a : [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b]
+    return full.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':') + '::/64'
+}
+
 function attachSession(io, options = {}) {
     const opt = { ...DEFAULTS, ...options }
     let manualNow = opt.startMs
     const clock = () => (opt.manualClock ? manualNow : Date.now())
 
     const lobbies = new Map()              // code -> lobby
+    const socketsByAddr = new Map()        // address -> open connections
     const joinFails = new Map()            // key ('s:' + socket id, 'a:' + address) -> { count, since }
     let joinFailsPrunedAt = -Infinity
     const stats = { limited: 0, invalid: 0, errors: 0, bytes: 0, messages: 0 }
@@ -374,10 +391,15 @@ function attachSession(io, options = {}) {
     }
 
     // the client's address: x-forwarded-for (first entry) only when trustProxy is set, else the socket's own
+    // Proxies add to x-forwarded-for, so its first entry can be written by the client. cf-connecting-ip is set by
+    // Cloudflare, which stands in front of Render, and a client cannot choose it there: it goes first when present.
     const clientAddress = (socket) => {
-        const fwd = opt.trustProxy ? socket.handshake.headers['x-forwarded-for'] : undefined
-        if (typeof fwd === 'string' && fwd.length > 0) return fwd.split(',')[0].trim().slice(0, 64)
-        return String(socket.handshake.address || '')
+        const h = socket.handshake.headers
+        const cf = opt.trustProxy ? h['cf-connecting-ip'] : undefined
+        if (typeof cf === 'string' && net.isIP(cf.trim())) return addressKey(cf.trim())
+        const fwd = opt.trustProxy ? h['x-forwarded-for'] : undefined
+        if (typeof fwd === 'string' && fwd.length > 0) return addressKey(fwd.split(',')[0].trim().slice(0, 64))
+        return addressKey(String(socket.handshake.address || ''))
     }
 
     const knownMap = (name) => typeof name === 'string' && Object.prototype.hasOwnProperty.call(opt.maps, name)
@@ -398,31 +420,54 @@ function attachSession(io, options = {}) {
     const tickAll = (now) => {
         pruneJoinFails(now)   // old failed-join entries go even when nobody is failing
         for (const lobby of [...lobbies.values()]) {
-            if (lobby.state === 'ended') {
-                // A closed page is dropped after away.limitMs. An open results page keeps its place much longer: it does
-                // not count for START (isHere), so it holds nobody up, and it can still press PLAY AGAIN
-                const over = (p) => now - (p.endedAt ?? now) >= RESULTS_LIMIT_MS
-                const gone = lobby.players.filter((p) => (p.socketId === null && p.goneAt != null && now - p.goneAt >= RULES.away.limitMs)
-                    || (p.back === false && over(p)))
-                let dropped = 0
-                for (const p of gone) if (lobby.players.includes(p)) { dropPlayer(lobby, p); dropped++ }   // deletes the lobby when it is empty
-                if (dropped && lobby.players.length && lobby.players.length < RULES.players.min) {
-                    io.to(lobby.code).emit('lobbyError', { message: 'The other player did not press PLAY AGAIN and has left. Waiting for a player to join with the room code.' })
-                }
-                continue
+            // an error in one room must not stop the server, and with it every other match
+            try {
+                tickLobby(lobby, now)
+                lobby.tickErrors = 0
+            } catch (err) {
+                stats.errors++
+                lobby.tickErrors = (lobby.tickErrors || 0) + 1
+                if (lobby.tickErrors === 1) opt.log(`tick: ${err.stack}`)
+                if (lobby.tickErrors >= opt.maxTickErrors) closeBroken(lobby)
             }
-            if (lobby.state !== 'ingame' || !lobby.match) continue
-            if (lobby.loading) {
-                // the wait is over at loadMs after START, whoever is still loading
-                if (now - lobby.loadingSince >= RULES.start.loadMs) goLive(lobby)
-                continue
-            }
-            route(lobby, lobby.match.tick(now))
-            if (lobby.match.isEnded()) { finish(lobby); continue }
-            relayVisibility(lobby, now)
-            lobby.ticks = (lobby.ticks || 0) + 1
-            if (lobby.ticks % opt.snapshotEvery === 0) sendStates(lobby)
         }
+    }
+
+    const tickLobby = (lobby, now) => {
+        if (lobby.state === 'ended') {
+            // A closed page is dropped after away.limitMs. An open results page keeps its place much longer: it does
+            // not count for START (isHere), so it holds nobody up, and it can still press PLAY AGAIN
+            const over = (p) => now - (p.endedAt ?? now) >= RESULTS_LIMIT_MS
+            const gone = lobby.players.filter((p) => (p.socketId === null && p.goneAt != null && now - p.goneAt >= RULES.away.limitMs)
+                || (p.back === false && over(p)))
+            let dropped = 0
+            for (const p of gone) if (lobby.players.includes(p)) { dropPlayer(lobby, p); dropped++ }   // deletes the lobby when it is empty
+            if (dropped && lobby.players.length && lobby.players.length < RULES.players.min) {
+                io.to(lobby.code).emit('lobbyError', { message: 'The other player did not press PLAY AGAIN and has left. Waiting for a player to join with the room code.' })
+            }
+            return
+        }
+        if (lobby.state !== 'ingame' || !lobby.match) return
+        if (lobby.loading) {
+            // the wait is over at loadMs after START, whoever is still loading
+            if (now - lobby.loadingSince >= RULES.start.loadMs) goLive(lobby)
+            return
+        }
+        route(lobby, lobby.match.tick(now))
+        if (lobby.match.isEnded()) { finish(lobby); return }
+        relayVisibility(lobby, now)
+        lobby.ticks = (lobby.ticks || 0) + 1
+        if (lobby.ticks % opt.snapshotEvery === 0) sendStates(lobby)
+    }
+
+    // The match cannot go on: everyone is told that the room is gone (the page goes back to the lobby)
+    const closeBroken = (lobby) => {
+        for (const p of lobby.players) {
+            restSent.delete(p.pid)
+            if (p.socketId) io.to(p.socketId).emit('rejoinFailed', { message: 'The match stopped because of a server error. Please make a new room.' })
+            detach(lobby, p)
+        }
+        lobbies.delete(lobby.code)
     }
 
     // Tests: advance the manual clock and tick in steps
@@ -439,16 +484,30 @@ function attachSession(io, options = {}) {
     // ─── connections ───────────────────────────────────────────
 
     io.on('connection', (socket) => {
-        socket.data.addr = clientAddress(socket)
+        const addr = socket.data.addr = clientAddress(socket)
+        const open = (socketsByAddr.get(addr) || 0) + 1
+        socketsByAddr.set(addr, open)
+        socket.on('disconnect', () => {
+            const left = socketsByAddr.get(addr) - 1
+            if (left > 0) socketsByAddr.set(addr, left)
+            else socketsByAddr.delete(addr)
+        })
+        if (open > opt.maxSocketsPerAddress) {
+            socket.emit('lobbyError', { message: 'too many connections from your address' })
+            socket.disconnect(true)
+            return
+        }
         handle(socket, 'createLobby', (d) => {
             if (socket.data.lobbyCode) return joinFailed(socket, 'already in a lobby')
             if (lobbies.size >= opt.maxLobbies) return joinFailed(socket, 'too many lobbies')
+            const mine = [...lobbies.values()].filter((l) => l.addr === socket.data.addr).length
+            if (mine >= opt.maxLobbiesPerAddress) return joinFailed(socket, 'too many lobbies from your address')
             if (d !== undefined && d !== null && !isObj(d)) return false
             const mapName = d && d.map !== undefined ? d.map : opt.defaultMap
             if (!knownMap(mapName)) return false
             const pid = crypto.randomBytes(6).toString('hex')
             const token = crypto.randomBytes(24).toString('hex')
-            const lobby = { code: randomCode(), mapName, host: pid, state: 'waiting', match: null, ticks: 0,
+            const lobby = { code: randomCode(), addr: socket.data.addr, mapName, host: pid, state: 'waiting', match: null, ticks: 0,
                 vis: new Map(), players: [{ pid, token, socketId: socket.id, slot: 0, back: true }] }
             lobbies.set(lobby.code, lobby)
             socket.join(lobby.code)
@@ -491,6 +550,8 @@ function attachSession(io, options = {}) {
                 socket.emit('rejoinFailed', { message: 'Your place in that room is gone. Join with the room code.' })
                 return true
             }
+            // one seat per connection: taking a second one would leave the first room behind with a player who never goes away
+            if (socket.data.lobbyCode && (socket.data.lobbyCode !== lobby.code || socket.data.pid !== p.pid)) return joinFailed(socket, 'already in a lobby')
             const old = p.socketId && p.socketId !== socket.id ? io.sockets.sockets.get(p.socketId) : null
             p.socketId = socket.id
             p.goneAt = null
@@ -501,6 +562,9 @@ function attachSession(io, options = {}) {
             socket.data.pid = p.pid
             if (old) {
                 delete old.data.lobbyCode
+                delete old.data.pid
+                // the old page forgets the seat; without this two open copies of the page throw each other out for ever
+                old.emit('rejoinFailed', { message: 'Your place was taken over by another window.' })
                 old.disconnect(true)
             }
             socket.emit('lobbyJoined', { code: lobby.code, map: lobby.mapName, you: p.pid, token: p.token })
@@ -533,6 +597,8 @@ function attachSession(io, options = {}) {
             delete socket.data.pid
             if (lobby.state === 'ingame' && lobby.match) {
                 route(lobby, lobby.match.leave(pid, clock()))
+                const p = playerBy(lobby, pid)
+                if (p) p.socketId = null   // gone from the match: nothing more of it is sent to this connection
                 afterAction(lobby)
             } else {
                 removePlayer(lobby, pid)
@@ -698,6 +764,9 @@ function attachSession(io, options = {}) {
             const p = playerBy(lobby, pid)
             if (!p || p.socketId !== socket.id) return   // evicted by a rejoin, or not the live socket
             p.socketId = null
+            try { disconnected(lobby, p, pid) } catch (err) { stats.errors++; opt.log(`disconnect: ${err.stack}`) }
+        })
+        const disconnected = (lobby, p, pid) => {
             if (lobby.state === 'ingame' && lobby.match) {
                 route(lobby, lobby.match.setAway(pid, clock()))
                 afterAction(lobby)
@@ -709,7 +778,7 @@ function attachSession(io, options = {}) {
                 passHost(lobby)
                 lobbyUpdate(lobby)
             }
-        })
+        }
     })
 
     // Voice between two players: out players hear only out players; living players hear only living players.
@@ -738,4 +807,4 @@ function attachSession(io, options = {}) {
     }
 }
 
-module.exports = { attachSession, RATE_LIMITS, CODE_RE, MAPS, SIGHT_M, NEAR_M, GRACE_MS, RELAY_MS, NEAR_RELAY_MS }
+module.exports = { attachSession, addressKey, RATE_LIMITS, CODE_RE, MAPS, SIGHT_M, NEAR_M, GRACE_MS, RELAY_MS, NEAR_RELAY_MS }
