@@ -68,6 +68,7 @@ export class PeerBodies {
     place(b, pose) {
         const hidden = !pose || (b.role === 'hunter' && pose.lit === false)
         b.group.visible = !hidden
+        b.group.userData.phasing = !!pose?.phasing   // the net gun passes through this prey only
         if (hidden) return
         // real speed in m/s, smoothed: the walk cycle must match the ground
         const now = performance.now(), dt = Math.min(0.25, (now - (b.lastT ?? now)) / 1000)
