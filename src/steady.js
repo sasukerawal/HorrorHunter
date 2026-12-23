@@ -16,7 +16,7 @@ const HINT_MS = 5000
 const HINT_KEY = 'heartHintSeen'
 const CSS = `
 #steady-ring{position:fixed;width:44px;height:44px;margin:-22px 0 0 -22px;pointer-events:auto;cursor:pointer;
-  touch-action:manipulation;z-index:40;display:none;opacity:0;transition:opacity .6s ease}
+  touch-action:manipulation;z-index:61;display:none;opacity:0;transition:opacity .6s ease}
 #steady-ring.on{display:block}
 #steady-ring.show{opacity:.85}
 #steady-ring.full{opacity:1}
@@ -28,6 +28,9 @@ const CSS = `
 #steady-ring.full .arc{stroke-width:4}
 #steady-hint{position:fixed;left:50%;bottom:18%;transform:translateX(-50%);z-index:41;pointer-events:none;
   font:14px/1.3 sans-serif;color:#e8e8e8;background:rgba(0,0,0,.55);padding:6px 10px;border-radius:4px;display:none}
+/* touch: between the joystick and the buttons; upright it stays above them */
+body.touch-ui #steady-hint{width:max-content;max-width:250px;box-sizing:border-box}
+@media (orientation:portrait){body.touch-ui #steady-hint{bottom:36%}}
 `
 
 export class SteadyRing {
@@ -38,11 +41,14 @@ export class SteadyRing {
      * @param {boolean} [o.reducedMotion]                   no pulse, colour only
      * @param {object} [o.storage]                          localStorage (for the one-time hint)
      */
-    constructor({ fear, send, reducedMotion = false, storage = null }) {
+    constructor({ fear, send, reducedMotion = false, storage = null, clock = () => performance.now() }) {
         this.fear = fear
         this.send = send
         this.reducedMotion = reducedMotion
         this.storage = storage
+        this._clock = clock        // ms, to measure the trip of a press
+        this._pressedAt = null
+        this._pingMs = 0
         this.phase = null
         this._lastPhase = null
         this.beatFired = false     // a server beat happened in the last update (the sound follows it)
@@ -90,9 +96,11 @@ export class SteadyRing {
     /** Press: steady on the beat nearest now. Optional for the player; the server decides. */
     press() {
         if (this.phase === null || this.fear.beatNo === null) return false
-        const beat = this.phase > 0.5 ? this.fear.beatNo + 1 : this.fear.beatNo
+        const no = this.fear.currentBeatNo()
+        const beat = this.phase > 0.5 ? no + 1 : no
         this.presses++
-        this.send('steady', { beat, pingMs: 0 })
+        this._pressedAt = this._clock()
+        this.send('steady', { beat, pingMs: this._pingMs })
         return true
     }
 
@@ -100,6 +108,9 @@ export class SteadyRing {
     result(d) {
         if (!d) return
         this.lastResult = d
+        // press to answer is one trip there and back: the server allows for it at the next press
+        if (this._pressedAt !== null) this._pingMs = Math.min(1000, Math.round(this._clock() - this._pressedAt))
+        this._pressedAt = null
         if (d.ok) {
             this.streak++
             // 'streak': a good press, the third in a row not reached yet: a neutral tick, not a reward or a failure
@@ -189,6 +200,10 @@ export class SteadyRing {
         this._el.classList.toggle('tick', v.tick)
         this._el.classList.toggle('full', v.full)
         this._arc.setAttribute('stroke-dashoffset', String(1 - v.arc))
+        if (v.hint) {
+            const how = this._doc.body?.classList.contains('touch-ui') ? 'Tap the heart' : this._doc.body?.classList.contains('pad-on') ? 'Press Y' : 'Press R'
+            this._hint.textContent = `${how} on a beat to steady your heart. It is optional.`
+        }
         this._hint.style.display = v.hint ? 'block' : 'none'
     }
 }
