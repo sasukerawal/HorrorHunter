@@ -1,13 +1,10 @@
-// src/world/layout.js — shared/maps JSON -> wall runs, openings and vent zones.
+// src/world/layout.js — shared/maps JSON -> wall runs and door openings.
 // No three.js here, so it can be checked in plain Node.
 
 export const WALL_H  = 4
 export const WALL_T  = 0.3
 export const DOOR_W  = 2.4
 export const DOOR_H  = 2.6
-export const VENT_W  = 1.2
-export const VENT_H  = 1.2   // vent opening as drawn. Prey may pass it; the wall above is visual and shot-only
-export const VENT_BLOCK = 0.25 // half thickness of the hunter-blocking zone (wall is 0.15 each side)
 
 const r3 = v => Math.round(v * 1000) / 1000
 
@@ -54,38 +51,21 @@ export function computeLayout(map) {
         runs.push(...local)
     }
 
-    // Openings: doors and vents cut a gap through the run that shares both rooms.
-    const doors = [], ventZones = [], vents = []
-    const openings = [
-        ...(map.doors || []).map(o => ({ ...o, kind: 'door', width: o.width ?? DOOR_W })),
-        ...(map.vents || []).map(o => ({ ...o, kind: 'vent', width: o.width ?? VENT_W })),
-    ]
-    for (const o of openings) {
+    // Doors cut a gap through the run that shares both rooms.
+    const doors = (map.doors || []).map(o => ({ a: o.a, b: o.b, x: o.x, z: o.z, axis: o.axis, width: o.width ?? DOOR_W }))
+    for (const o of doors) {
         const c = o.axis === 'z' ? o.x : o.z
         const along = o.axis === 'z' ? o.z : o.x
         const t0 = along - o.width / 2, t1 = along + o.width / 2
         const run = runs.find(rn => rn.axis === o.axis && Math.abs(rn.c - c) < 0.01 &&
             rn.t0 <= t0 + 1e-6 && rn.t1 >= t1 - 1e-6 && rn.rooms.includes(o.a) && rn.rooms.includes(o.b))
-        if (!run) throw new Error(`[layout] opening ${o.kind} ${o.a}-${o.b} at ${o.x},${o.z} does not sit on one shared wall`)
-        const h = o.kind === 'door' ? DOOR_H : VENT_H
-        run.cuts.push({ t0, t1, h, kind: o.kind, a: o.a, b: o.b, x: o.x, z: o.z, axis: o.axis, width: o.width })
-        if (o.kind === 'door') {
-            doors.push({ a: o.a, b: o.b, x: o.x, z: o.z, axis: o.axis, width: o.width })
-        } else {
-            vents.push({ a: o.a, b: o.b, x: o.x, z: o.z, axis: o.axis, width: o.width })
-            const hw = VENT_BLOCK
-            // Zone the hunter cannot enter. Prey pass under nothing here: the gap is open.
-            const zone = o.axis === 'z'
-                ? { min: [c - hw, -1, t0], max: [c + hw, 5, t1] }
-                : { min: [t0, -1, c - hw], max: [t1, 5, c + hw] }
-            ventZones.push({ ...zone, visualTop: VENT_H })
-        }
+        if (!run) throw new Error(`[layout] door ${o.a}-${o.b} at ${o.x},${o.z} does not sit on one shared wall`)
+        run.cuts.push({ t0, t1 })
     }
 
-    // Solid boxes per run, with lintels over the openings.
+    // Solid boxes per run, with lintels over the doors.
     const solids = []   // { min, max, rooms, key, glass:false }
-    const lintels = []  // { min, max, rooms, kind }
-    const ventTops = [] // wall above a vent: drawn and shot-blocking, but no movement collider
+    const lintels = []  // { min, max, rooms }
     for (const run of runs) {
         const cuts = run.cuts.slice().sort((p, q) => p.t0 - q.t0)
         let pos = run.t0
@@ -98,11 +78,11 @@ export function computeLayout(map) {
         }
         for (const cut of cuts) {
             push(pos, cut.t0, 0, WALL_H, solids)
-            push(cut.t0, cut.t1, cut.h, WALL_H, cut.kind === 'vent' ? ventTops : lintels)
+            push(cut.t0, cut.t1, DOOR_H, WALL_H, lintels)
             pos = cut.t1
         }
         push(pos, run.t1, 0, WALL_H, solids)
     }
 
-    return { rooms, runs, solids, lintels, ventTops, doors, vents, ventZones, openingCount: openings.length }
+    return { rooms, runs, solids, lintels, doors }
 }

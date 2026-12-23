@@ -17,7 +17,7 @@ async function walkTo(P, tx, tz, { reach = 1.2, timeoutMs = 90000, log = () => {
             const s = await state(P)
             const d = Math.hypot(tx - s.x, tz - s.z)
             if (!route || Date.now() > replanAt) {
-                route = await P.page.evaluate((fx, fz, x, z, r) => window.__route.plan(fx, fz, x, z, r), s.x, s.z, tx, tz, s.role)
+                route = await P.page.evaluate((fx, fz, x, z) => window.__route.plan(fx, fz, x, z), s.x, s.z, tx, tz)
                 replanAt = Date.now() + 2000
                 if (!route) { log('no route'); return 'no route' }
             }

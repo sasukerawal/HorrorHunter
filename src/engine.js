@@ -35,7 +35,6 @@ const FLASHLIGHT_BASE_DISTANCE  = 18          // clear reach of the hunter's fla
 const HUNTER_BASE_EXPOSURE      = 1.3            // raised so lit surfaces read clearly
 const TUNNEL_BPM_THRESHOLD      = 100
 const TUNNEL_BPM_FULL           = 160
-const VENT_CROUCH_REACH = 3.0 // m in front of a vent face where prey crouch
 const DOOR_RISE                 = 2.6            // a door panel rises this far when it opens
 const BAKED_LIGHT_SCALE         = 0.08           // ambient/hemi/moon on the new maps: the baked light does the work
 // Tone and fog that match the dev page (dev/maps.js) so game and dev views look the same.
@@ -133,7 +132,6 @@ export class Engine {
         this.scene           = new THREE.Scene()
         this.collisionMeshes = []
         this.doors           = []      // { mesh, collider, position, isOpen, rooms }
-        this.ventZones       = []
         this.renderer        = null
         this.camera          = null
         this.volumetric      = null   // VolumetricFlashlight (owns SpotLight + visible cone)
@@ -329,7 +327,6 @@ export class Engine {
         for (const d of this.mapData.doors ?? []) d.baseY = d.position.y
         this.collisionMeshes = this.mapData.collisionMeshes
         this.doors           = this.mapData.doors      ?? []
-        this.ventZones       = this.mapData.ventZones  ?? []
         this.lockers         = this.mapData.lockers    ?? []
         this.healthPickups   = this.mapData.healthPickups ?? []
         this.rooms           = this.mapData.rooms      ?? []
@@ -346,11 +343,6 @@ export class Engine {
             const [a, b] = door.rooms
             this.roomConnections.get(a)?.push({ neighbor: b, door })
             this.roomConnections.get(b)?.push({ neighbor: a, door })
-        }
-        // A vent passage is always open: it joins its two rooms for sight and collision.
-        for (const v of this.mapData?.vents ?? []) {
-            this.roomConnections.get(v.a)?.push({ neighbor: v.b, door: null })
-            this.roomConnections.get(v.b)?.push({ neighbor: v.a, door: null })
         }
 
         await yieldTurn()
@@ -949,18 +941,6 @@ export class Engine {
     // ─────────────────────────────────────────────────────────────
     // LOCKERS — find nearest within range
     // ─────────────────────────────────────────────────────────────
-    /** Eye height the camera should aim for: prey crawl to 0.6 m inside a vent, everyone else 1.7 m.
-     *  main.js/player.js lerp toward this value. */
-    eyeHeightFor(role, x, z) {
-        if (role === 'prey' && this._newMap && this.mapData.ventNear(x, z, VENT_CROUCH_REACH)) return 0.6
-        return 1.7
-    }
-
-    /** The vent rectangle at (x, z), or null. */
-    ventAt(x, z) {
-        return this.mapData?.ventAt ? this.mapData.ventAt(x, z) : null
-    }
-
     findNearestMonitor(playerPos, range = 2.5) {
         return this.mapData?.findNearestMonitor ? this.mapData.findNearestMonitor(playerPos, range) : null
     }
@@ -1031,7 +1011,7 @@ export class Engine {
     }
 
     /** True when a sight line from (x, z) reaches the room's centre or one of its corners (0.5 m in)
-     *  without crossing a wall: every change of room on the line must go through an open door or vent. */
+     *  without crossing a wall: every change of room on the line must go through an open door. */
     _roomSeenFrom(x, z, name) {
         const r = this.rooms.find((q) => q.name === name)
         if (!r) return false
@@ -1054,7 +1034,7 @@ export class Engine {
             if (cur !== prev) {
                 const conn = (this.roomConnections.get(prev) ?? []).find((c) => c.neighbor === cur)
                 if (!conn) return false
-                if (conn.door && !conn.door.isOpen) return false
+                if (!conn.door.isOpen) return false
                 prev = cur
             }
         }
@@ -1089,10 +1069,7 @@ export class Engine {
     updateOcclusion(playerPos, currentRoom = null) {
         if (!this.rooms.length) return
         const here = currentRoom ?? this.findRoomContaining(playerPos)
-        // Inside a vent or its crouch zone, both rooms it joins are "here".
-        const vent = this.mapData?.ventNear ? this.mapData.ventNear(playerPos.x, playerPos.z, VENT_CROUCH_REACH) : null
-        const seeds = vent ? [...new Set([vent.a, vent.b, ...(here ? [here] : [])])] : (here ? [here] : [])
-        if (!seeds.length) {
+        if (!here) {
             if (this._lastVisibleRoom !== null) {
                 this._lastVisibleRoom = null
                 this._visibleRooms.clear()
@@ -1102,20 +1079,19 @@ export class Engine {
             }
             return
         }
-        const key = seeds.join('|')
-        if (!this._occlusionDirty && key === this._lastVisibleRoom) return
-        this._lastVisibleRoom = key
+        if (!this._occlusionDirty && here === this._lastVisibleRoom) return
+        this._lastVisibleRoom = here
         this._occlusionDirty  = false
 
-        // Show the current room(s) + neighbours through open doors and vents
-        const nextVisibleRooms = new Set(seeds)
-        // Three hops through open doors and vents: a room seen through a chain of open doorways is drawn.
+        // Show the current room + neighbours through open doors
+        const nextVisibleRooms = new Set([here])
+        // Three hops through open doors: a room seen through a chain of open doorways is drawn.
         // Each room keeps its hop number; hops 2 and 3 are drawn only while in the camera's view (_updateViewCulling).
-        this._roomLevel = new Map(seeds.map((s) => [s, 0]))
+        this._roomLevel = new Map([[here, 0]])
         for (let hop = 0; hop < 3; hop++) {
             for (const r of [...nextVisibleRooms]) {
                 for (const conn of this.roomConnections.get(r) ?? []) {
-                    if (!conn.door || conn.door.isOpen) {
+                    if (conn.door.isOpen) {
                         if (!nextVisibleRooms.has(conn.neighbor)) this._roomLevel.set(conn.neighbor, hop + 1)
                         nextVisibleRooms.add(conn.neighbor)
                     }
@@ -1193,7 +1169,7 @@ export class Engine {
     /** Exit door, one per exit room. Closed: two panels on hinges (window, push bar, warning stripes on one shared texture),
      *  a U-shaped frame (jambs and lintel as one mesh), a dark sign box (EXIT and the running figure) and a label strip.
      *  Open adds: an opaque fill filling the opening edge to edge (a bright corridor), one additive haze quad slightly larger
-     *  than the frame, and the floor spill. The wall is the one whose middle is farthest from any door or vent.
+     *  than the frame, and the floor spill. The wall is the one whose middle is farthest from any door.
      *  Draw calls: closed 5 (the old set was 5), open 8 (the old set was 6). No light is added. */
     /** The heart of the map: one mesh per heart room (heart-chamber in the lab, the-heart in the overgrown), beating by scale. */
     async _buildHearts() {

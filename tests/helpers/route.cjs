@@ -1,5 +1,5 @@
 // Page-side router for the match tests: a grid over the live colliders (as walk2.html) and A* on it.
-// Installed with page.evaluate(installRouter); then window.__route.plan(x, z, role) gives waypoints.
+// Installed with page.evaluate(installRouter); then window.__route.plan(x, z) gives waypoints.
 const ROUTER_SRC = String.raw`
 (() => {
     const R = 0.35, CELL = 0.3
@@ -11,22 +11,21 @@ const ROUTER_SRC = String.raw`
     const nx = Math.ceil((maxX - minX) / CELL), nz = Math.ceil((maxZ - minZ) / CELL), N = nx * nz
     const cx = (i) => minX + (i + 0.5) * CELL, cz = (j) => minZ + (j + 0.5) * CELL
     const idx = (i, j) => i * nz + j
-    const blocked = (list, x, z, top) => {
+    const blocked = (list, x, z) => {
         for (const e of list) {
             const b = e.box
-            if (b.max.y <= 0.05 || b.min.y >= top) continue
+            if (b.max.y <= 0.05 || b.min.y >= 1.7) continue
             const dx = Math.max(b.min.x - x, 0, x - b.max.x), dz = Math.max(b.min.z - z, 0, z - b.max.z)
             if (dx * dx + dz * dz < R * R) return 1
         }
         return 0
     }
-    const standB = new Uint8Array(N), crawlB = new Uint8Array(N), ventC = new Uint8Array(N)
+    const standB = new Uint8Array(N)
     const THREE_ = window.__bh.THREE
     for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
         const x = cx(i), z = cz(j)
         const near = engine.getCollisionEntriesNear(new THREE_.Vector3(x, 0.8, z))
-        standB[idx(i, j)] = blocked(near, x, z, 1.7)
-        crawlB[idx(i, j)] = blocked(near, x, z, 0.7)
+        standB[idx(i, j)] = blocked(near, x, z)
     }
     const openCells = (px, pz, axis, along, across, fn) => {
         for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
@@ -36,22 +35,20 @@ const ROUTER_SRC = String.raw`
         }
     }
     // doors are passable: the route opens them on the way (E key, server decides)
-    for (const d of engine.doors) openCells(d.position.x, d.position.z, d.axis, d.width / 2 - R, 0.6, (c) => { standB[c] = 0; crawlB[c] = 0 })
-    const map = engine.mapData
-    for (const v of (map.vents || [])) openCells(v.x, v.z, v.axis, v.width / 2, 0.5, (c) => { ventC[c] = 1 })
-    const passable = (c, role) => role === 'prey' ? (ventC[c] ? !crawlB[c] : !standB[c]) : (!ventC[c] && !standB[c])
+    for (const d of engine.doors) openCells(d.position.x, d.position.z, d.axis, d.width / 2 - R, 0.6, (c) => { standB[c] = 0 })
+    const passable = (c) => !standB[c]   // hunter and prey have the same body
     const cellOf = (x, z) => [Math.floor((x - minX) / CELL), Math.floor((z - minZ) / CELL)]
-    const nearest = (x, z, role) => {
+    const nearest = (x, z) => {
         const [ci, cj] = cellOf(x, z)
         for (let r = 0; r <= 12; r++) for (let di = -r; di <= r; di++) for (let dj = -r; dj <= r; dj++) {
             if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue
             const i = ci + di, j = cj + dj
             if (i < 0 || j < 0 || i >= nx || j >= nz) continue
-            if (passable(idx(i, j), role)) return [i, j]
+            if (passable(idx(i, j))) return [i, j]
         }
         return null
     }
-    const astar = (si, sj, gi, gj, role) => {
+    const astar = (si, sj, gi, gj) => {
         const g = new Float32Array(N).fill(Infinity), came = new Int32Array(N).fill(-1), closed = new Uint8Array(N)
         const heap = []
         const push = (f, c) => { heap.push([f, c]); let k = heap.length - 1; while (k > 0) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p } }
@@ -70,8 +67,8 @@ const ROUTER_SRC = String.raw`
                 const ni = ci + di, nj = cj + dj
                 if (ni < 0 || nj < 0 || ni >= nx || nj >= nz) continue
                 const n = idx(ni, nj)
-                if (closed[n] || !passable(n, role)) continue
-                if (di && dj && (!passable(idx(ci + di, cj), role) || !passable(idx(ci, cj + dj), role))) continue
+                if (closed[n] || !passable(n)) continue
+                if (di && dj && (!passable(idx(ci + di, cj)) || !passable(idx(ci, cj + dj)))) continue
                 const ng = g[c] + (di && dj ? 1.414 : 1) * CELL
                 if (ng < g[n]) { g[n] = ng; came[n] = c; push(ng + h(n), n) }
             }
@@ -82,10 +79,10 @@ const ROUTER_SRC = String.raw`
         return out.reverse()
     }
     window.__route = {
-        plan(fx, fz, tx, tz, role) {
-            const from = nearest(fx, fz, role), to = nearest(tx, tz, role)
+        plan(fx, fz, tx, tz) {
+            const from = nearest(fx, fz), to = nearest(tx, tz)
             if (!from || !to) return null
-            const p = astar(from[0], from[1], to[0], to[1], role)
+            const p = astar(from[0], from[1], to[0], to[1])
             if (!p) return null
             return p.map(([i, j]) => ({ x: cx(i), z: cz(j) }))
         },

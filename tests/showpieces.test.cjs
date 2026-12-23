@@ -1,4 +1,4 @@
-// tests/showpieces.test.cjs — landmark props keep clear of every door and vent, and stay out of the exit zones.
+// tests/showpieces.test.cjs — landmark props keep clear of every door, and stay out of the exit zones.
 // Each landmark function is run against a recording context; every primitive is kept as a footprint box with its height range.
 // Run: node --test tests/showpieces.test.cjs
 const { test } = require('node:test')
@@ -79,7 +79,7 @@ const SHOWPIECE_ROOMS = {
 // Checks every landmark room of a map (or only the listed ones) against the openings and the exit zones.
 function violations(name, only, what) {
     const map = load(name)
-    const openings = [...map.doors, ...map.vents].map(o => ({ x: o.x, z: o.z }))
+    const openings = map.doors.map(o => ({ x: o.x, z: o.z }))
     const zones = zonesOf(map)
     const bad = []
     for (const room of map.rooms) {

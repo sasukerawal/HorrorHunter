@@ -35,18 +35,18 @@ test('each map has three exits, 8 spawns, 3 monitors, 8 lockers, one landmark pe
     }
 })
 
-test('original rooms, doors, vents and exits are unchanged in the maps', () => {
+test('rooms, doors and exits are as designed, and doors are the only openings', () => {
     const expected = {
-        hospital: { rooms: 14, doors: 18, vents: 3, exits: ['ambulance-bay', 'boiler-room', 'chapel'] },
-        lab: { rooms: 13, doors: 20, vents: 3, exits: ['service-lift', 'decontamination', 'observation'] },
-        overgrown: { rooms: 11, doors: 16, vents: 2, exits: ['quarantine-gate', 'kitchen', 'generator'] },
+        hospital: { rooms: 14, doors: 21, exits: ['ambulance-bay', 'boiler-room', 'chapel'] },
+        lab: { rooms: 13, doors: 23, exits: ['service-lift', 'decontamination', 'observation'] },
+        overgrown: { rooms: 11, doors: 18, exits: ['quarantine-gate', 'kitchen', 'generator'] },
     }
     for (const name of NAMES) {
         const m = load(name)
         const e = expected[name]
         assert.equal(m.rooms.length, e.rooms, name)
         assert.equal(m.doors.length, e.doors, name)
-        assert.equal(m.vents.length, e.vents, name)
+        assert.equal(m.vents, undefined, name)
         assert.deepEqual(m.exits, e.exits, name)
     }
 })
@@ -80,9 +80,9 @@ test('a monitor may not sit in an exit room, and at most one may sit next to an 
     const m = copy(load('hospital'))
     m.monitors[0].room = m.exits[0]
     catches(m, /monitor 0 sits in exit room/)
-    // rooms joined to an exit by a door or vent, and not exits themselves
+    // rooms joined to an exit by a door, and not exits themselves
     const near = []
-    for (const d of [...m.doors, ...(m.vents || [])]) {
+    for (const d of m.doors) {
         for (const [e, o] of [[d.a, d.b], [d.b, d.a]]) {
             if (m.exits.includes(e) && !m.exits.includes(o) && !near.includes(o)) near.push(o)
         }
@@ -129,7 +129,7 @@ test('catches a door that does not fit inside the shared wall', () => {
 test('catches a door that joins rooms which do not share a wall', () => {
     const m = copy(load('hospital'))
     m.doors.push({ a: 'ambulance-bay', b: 'morgue', x: -15, z: 0, axis: 'x', width: 2.4 })
-    catches(m, /door 18 joins ambulance-bay and morgue, which do not share a wall/)
+    catches(m, /door 21 joins ambulance-bay and morgue, which do not share a wall/)
 })
 
 test('catches a door that is too wide or too narrow', () => {
@@ -138,10 +138,16 @@ test('catches a door that is too wide or too narrow', () => {
     catches(m, /door 0 width must be/)
 })
 
-test('catches a vent that is not 1.2 m wide', () => {
+test('catches a door the hunter would hardly fit through', () => {
     const m = copy(load('hospital'))
-    m.vents[0].width = 2.4
-    catches(m, /vent 0 must be 1.2 m wide/)
+    m.doors[0].width = 1.2   // the width of the old prey-only vents
+    catches(m, /door 0 width must be between 1.4 and 3 m/)
+})
+
+test('refuses a vents list: no opening may be for one role only', () => {
+    const m = copy(load('hospital'))
+    m.vents = [{ a: 'triage', b: 'west-corridor', x: -8, z: -8, axis: 'x', width: 1.2 }]
+    catches(m, /vents are not allowed/)
 })
 
 test('catches overlapping openings on the same wall', () => {
@@ -156,15 +162,15 @@ test('catches a room no door can reach', () => {
     catches(m, /room chapel cannot be reached through doors/)
 })
 
-test('catches a room with fewer than two exits (doors plus vents)', () => {
+test('catches a room with fewer than two doors', () => {
     const m = copy(load('hospital'))
     // chapel has two doors: remove one
     m.doors = m.doors.filter((d) => !(d.a === 'chapel' && d.b === 'laundry'))
-    catches(m, /room chapel has fewer than two exits/)
+    catches(m, /room chapel has fewer than two doors/)
 })
 
 test('catches a single room whose removal cuts other rooms off', () => {
-    // Three rooms in a row: A-B and B-C by doors, with a vent to give each room two exits.
+    // Three rooms in a row: A-B and B-C by two doors each, so every room has two.
     const m = {
         id: 'chain', name: 'chain', wallHeight: 4,
         rooms: [
@@ -175,17 +181,15 @@ test('catches a single room whose removal cuts other rooms off', () => {
         doors: [
             { a: 'A', b: 'B', x: 5, z: 0, axis: 'z', width: 2.4 },
             { a: 'B', b: 'C', x: 15, z: 0, axis: 'z', width: 2.4 },
-        ],
-        vents: [
-            { a: 'A', b: 'B', x: 5, z: 3, axis: 'z', width: 1.2 },
-            { a: 'B', b: 'C', x: 15, z: -3, axis: 'z', width: 1.2 },
+            { a: 'A', b: 'B', x: 5, z: 3, axis: 'z', width: 2.4 },
+            { a: 'B', b: 'C', x: 15, z: -3, axis: 'z', width: 2.4 },
         ],
         exits: ['A', 'B', 'C'],
     }
     const problems = checkMap(m)
     assert.ok(problems.some((p) => /removing room B cuts off other rooms/.test(p)), problems.join('\n'))
     assert.ok(!problems.some((p) => /removing room A/.test(p)))
-    assert.ok(!problems.some((p) => /fewer than two exits/.test(p)))
+    assert.ok(!problems.some((p) => /fewer than two doors/.test(p)))
 })
 
 test('catches an item closer than 0.6 m to a wall', () => {
@@ -201,12 +205,12 @@ test('catches an item within 1.5 m of a door', () => {
     catches(m, /pickups\[\d+\] is within 1.5 m of ambulance-bay\+triage/)
 })
 
-test('catches a locker within 1.5 m of a vent on either side', () => {
-    // ICU ward east wall x = 14, vent v2 at (14, 2) on the pharmacy side
+test('catches a locker within 1.5 m of a door on either side', () => {
+    // ICU ward east wall x = 14, door at (14, 2) on the pharmacy side
     const m = copy(load('hospital'))
     m.lockers.push({ room: 'icu-ward', x: 13.7, z: 0, ry: Math.PI / 2 })
     catches(m, /lockers\[8\] is within 1.5 m of icu-ward\+pharmacy/)
-    // and the same locker on the pharmacy side of the same vent
+    // and the same locker on the pharmacy side of the same door
     const n = copy(load('hospital'))
     n.lockers.push({ room: 'pharmacy', x: 14.3, z: 0, ry: -Math.PI / 2 })
     catches(n, /lockers\[8\] is within 1.5 m of icu-ward\+pharmacy/)

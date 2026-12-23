@@ -2,7 +2,7 @@
 // Run: node tests/soak.cjs            (defaults: 20 lobbies, 8 players, 5 minutes)
 //      SOAK_MINUTES=0.5 SOAK_LOBBIES=4 node tests/soak.cjs   (quick check)
 // Fake players are honest by default (tests/helpers/honest-walk.cjs): they walk where the map allows, at the speeds
-// of src/player.js, adopt the server's position after a correction, and jump only from the ground and not in a vent.
+// of src/player.js, adopt the server's position after a correction, and jump only from the ground.
 //   SOAK_DELAY_MS=300     uplink delay for every move
 //   SOAK_BUNCH_MS=100     moves leave on this grid (bunched packets)
 //   SOAK_STALL_MS=100 SOAK_STALL_EVERY_MS=5000   the server's event loop is blocked for SOAK_STALL_MS now and then

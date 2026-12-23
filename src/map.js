@@ -133,7 +133,6 @@ export function generateMap(scene, renderer = null, assetManager = null) {
     const collisionMeshes = []
     const roomLights      = []
     const doors           = []
-    const ventZones       = []
     const lockers         = []
     const roomObjects     = new Map(MAP_BLUEPRINT.map(room => [room.name, []]))
     const allRoomObjects  = new Set()
@@ -284,7 +283,6 @@ export function generateMap(scene, renderer = null, assetManager = null) {
         collisionMeshes,
         roomLights,
         doors,
-        ventZones,
         lockers,
         healthPickups,
         rooms: MAP_BLUEPRINT.map(r => ({ name: r.name, x: r.x, z: r.z, w: r.w, h: r.h })),

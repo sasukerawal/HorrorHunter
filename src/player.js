@@ -541,14 +541,6 @@ export class Player {
         this._pollGamepad(realDt)
         this.lastFear = currentFear
 
-        // Prey crouch to 0.6 m in front of a vent face; body height follows the eye so feet stay on the floor
-        if (this.role === 'prey' && this.engine.eyeHeightFor) {
-            const eye = this.engine.eyeHeightFor('prey', this.position.x, this.position.z)
-            const step = (eye - this.height) * Math.min(1, dt * 12)   // from the body height, never from position.y:
-            this.height += step                                       // that would pull jumps down and climb on raised floors
-            this.position.y += step
-        }
-
         // Stamina regen
         if (this.stamina < STAMINA_MAX) {
             this.stamina = Math.min(STAMINA_MAX, this.stamina + STAMINA_REGEN * dt)
@@ -705,13 +697,6 @@ export class Player {
             this.position.z = Math.max(-50, Math.min(50, this.position.z))
             this.wallContact = false
             return
-        }
-
-        if (this.role === 'hunter' && this.engine.ventZones?.length) {
-            const testPt = this._tempVec.set(nextPos.x, 0.5, nextPos.z)
-            for (const zone of this.engine.ventZones) {
-                if (zone.containsPoint(testPt)) return
-            }
         }
 
         const FOOT_LIFT = 0.1

@@ -37,18 +37,16 @@
     {"a":"decontamination","b":"south-ring","x":7,"z":12,"axis":"x","width":2.4},
     {"a":"cardiac-lab","b":"north-ring","x":-17,"z":-9,"axis":"z","width":2.4},
     {"a":"cardiac-lab","b":"service-lift","x":-21,"z":0,"axis":"x","width":2.4},
-    {"a":"service-lift","b":"south-ring","x":-17,"z":9,"axis":"z","width":2.4}
-  ],
-  "vents": [
-    {"a":"cardiac-lab","b":"west-ring","x":-17,"z":-3,"axis":"z","width":1.2},
-    {"a":"heart-chamber","b":"west-ring","x":-9,"z":0,"axis":"z","width":1.2},
-    {"a":"heart-chamber","b":"east-ring","x":7,"z":0,"axis":"z","width":1.2}
+    {"a":"service-lift","b":"south-ring","x":-17,"z":9,"axis":"z","width":2.4},
+    {"a":"cardiac-lab","b":"west-ring","x":-17,"z":-3,"axis":"z","width":2.4},
+    {"a":"heart-chamber","b":"west-ring","x":-9,"z":0,"axis":"z","width":2.4},
+    {"a":"heart-chamber","b":"east-ring","x":7,"z":0,"axis":"z","width":2.4}
   ],
   "exits": ["service-lift","decontamination","observation"],
   "spawns": [
     {"role":"hunter","room":"specimen-store","x":-15.66,"z":-15.1},
     {"role":"prey","room":"west-ring","x":-14.2,"z":-3.09},
-    {"role":"prey","room":"east-ring","x":14.08,"z":3.52},
+    {"role":"prey","room":"east-ring","x":13.7,"z":3.52},
     {"role":"prey","room":"heart-chamber","x":2.57,"z":-4.8},
     {"role":"prey","room":"server-room","x":18.87,"z":8.13},
     {"role":"prey","room":"holding-cells","x":-5.08,"z":18.69},
@@ -60,7 +58,7 @@
     {"room":"specimen-store","x":-9.4,"z":-19.7,"ry":3.14},
     {"room":"observation","x":14.7,"z":-17.53,"ry":1.57},
     {"room":"server-room","x":22.04,"z":15.7,"ry":0},
-    {"room":"server-room","x":15.3,"z":5.15,"ry":-1.57},
+    {"room":"server-room","x":15.3,"z":5.4,"ry":-1.57},
     {"room":"north-ring","x":-9.01,"z":-6.3,"ry":0},
     {"room":"cardiac-lab","x":-24.7,"z":-0.66,"ry":-1.57},
     {"room":"specimen-store","x":-16.7,"z":-16.06,"ry":-1.57}
@@ -68,14 +66,14 @@
   "monitors": [
     {"room":"east-ring","x":14.2,"z":4.5},
     {"room":"west-ring","x":-16.2,"z":4.5},
-    {"room":"heart-chamber","x":-8.2,"z":-4.5}
+    {"room":"heart-chamber","x":-5,"z":-5.2}
   ],
   "cover": [
     {"room":"specimen-store","x":-11.65,"z":-15.15,"kind":"crate","along":"x"},
     {"room":"observation","x":8.6,"z":-16.4,"kind":"benchSink","along":"x"},
     {"room":"north-ring","x":8.35,"z":-10.9,"kind":"barrel","along":"x"},
     {"room":"cardiac-lab","x":-23.4,"z":-4.9,"kind":"benchSink","along":"x"},
-    {"room":"west-ring","x":-14.4,"z":1.1,"kind":"specimenJars","along":"x"},
+    {"room":"west-ring","x":-14.4,"z":1.1,"kind":"gurney","along":"x"},
     {"room":"heart-chamber","x":-3.9,"z":-0.4,"kind":"specimenJars","along":"x"},
     {"room":"heart-chamber","x":2.1,"z":-0.4,"kind":"specimenJars","along":"x"},
     {"room":"heart-chamber","x":-3.15,"z":-3.15,"kind":"specimenJars","along":"x"},

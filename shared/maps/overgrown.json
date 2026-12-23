@@ -31,19 +31,17 @@
     {"a":"records","b":"cellar","x":-2,"z":12,"axis":"z","width":2.4},
     {"a":"cellar","b":"the-heart","x":5,"z":8,"axis":"x","width":2.4},
     {"a":"cellar","b":"generator","x":12,"z":13,"axis":"z","width":2.4},
-    {"a":"generator","b":"vein-passage","x":17,"z":6,"axis":"x","width":2.4}
-  ],
-  "vents": [
-    {"a":"flooded-baths","b":"greenhouse","x":-10,"z":-7,"axis":"z","width":1.2},
-    {"a":"root-tunnel","b":"kitchen","x":-9,"z":6,"axis":"x","width":1.2}
+    {"a":"generator","b":"vein-passage","x":17,"z":6,"axis":"x","width":2.4},
+    {"a":"flooded-baths","b":"greenhouse","x":-10,"z":-7,"axis":"z","width":1.6},
+    {"a":"root-tunnel","b":"kitchen","x":-9,"z":6,"axis":"x","width":1.6}
   ],
   "exits": ["quarantine-gate","kitchen","generator"],
   "spawns": [
-    {"role":"hunter","room":"the-heart","x":11.36,"z":-5.06},
+    {"role":"hunter","room":"the-heart","x":11.36,"z":-4.8},
     {"role":"prey","room":"dormitory","x":20.87,"z":-11.78},
     {"role":"prey","room":"root-tunnel","x":-5.32,"z":3.19},
     {"role":"prey","room":"root-tunnel","x":-6.92,"z":2.67},
-    {"role":"prey","room":"flooded-baths","x":-13.26,"z":-3.4},
+    {"role":"prey","room":"flooded-baths","x":-12.9,"z":-3.4},
     {"role":"prey","room":"cellar","x":3.2,"z":11.77},
     {"role":"prey","room":"the-heart","x":0.26,"z":6.22},
     {"role":"prey","room":"cellar","x":0.24,"z":10.55}
@@ -75,7 +73,7 @@
     {"room":"the-heart","x":5.85,"z":3.35,"kind":"barrel","along":"x"},
     {"room":"the-heart","x":5.85,"z":-2.65,"kind":"barrel","along":"x"},
     {"room":"vein-passage","x":15.85,"z":1.6,"kind":"crate","along":"x"},
-    {"room":"kitchen","x":-13.15,"z":10.6,"kind":"crate","along":"x"},
+    {"room":"kitchen","x":-13.15,"z":10.6,"kind":"benchSink","along":"x"},
     {"room":"cellar","x":9.0,"z":9.6,"kind":"roots","along":"z"},
     {"room":"generator","x":13.6,"z":7.1,"kind":"bed","along":"x"}
   ],

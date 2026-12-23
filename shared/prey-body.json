@@ -2,9 +2,7 @@
   "eyeM": 1.7,
   "earTopBelowEyeM": 0.895,
   "marginM": 0.05,
-  "ventTopM": 0.65,
-  "ventHalfDepthM": 0.25,
-  "_note": "Measured from src/player.js _buildCatPeer: the ears top out 0.895 m below the 1.7 m eye. marginM is the hit margin of src/netgun.js. ventHalfDepthM is VENT_BLOCK in src/world/layout.js. jump.speedMs and jump.gravity mirror this.jumpSpeed and this.gravity in src/player.js (tests check them).",
+  "_note": "Measured from src/player.js _buildCatPeer: the ears top out 0.895 m below the 1.7 m eye. marginM is the hit margin of src/netgun.js. jump.speedMs and jump.gravity mirror this.jumpSpeed and this.gravity in src/player.js (tests check them).",
   "jump": {
     "speedMs": 7,
     "gravity": 18,

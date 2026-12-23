@@ -82,7 +82,7 @@ async function load() {
     map.buildMs = performance.now() - t0
     scene.background = new THREE.Color(0x07090a)
     const sp = state.hunter ? map.spawnHunter : map.spawnPrey
-    pos.x = sp.x; pos.y = state.hunter ? 1.7 : 0.6; pos.z = sp.z
+    pos.x = sp.x; pos.y = 1.7; pos.z = sp.z
     buildCollisionLines()
     console.log('[maps] built', state.map, state.quality, JSON.stringify(map.stats), map.buildMs.toFixed(1) + 'ms')
 }
@@ -137,7 +137,7 @@ function frame(now) {
             const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.05))
             for (let i = 0; i < n; i++) {
                 const res = moveAndCollide(pos, { x: dx / n, y: 0, z: dz / n },
-                    { entries: () => map.collisionMeshes, ventZones: map.ventZones, role: state.hunter ? 'hunter' : 'prey' })
+                    { entries: () => map.collisionMeshes })
                 pos.x = res.pos.x; pos.z = res.pos.z
             }
         }

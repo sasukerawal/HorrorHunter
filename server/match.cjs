@@ -126,7 +126,6 @@ const RULES = Object.freeze({
         hpCost: 1,                // a hit costs this much HP (as in the current game: three hits catch)
         hunterEyeM: PREY_BODY.eyeM,
         bodyTopM: PREY_BODY.eyeM - PREY_BODY.earTopBelowEyeM + PREY_BODY.marginM,   // 0.855 m: drawn ears + hit margin
-        ventTopM: PREY_BODY.ventTopM,      // a prey in a vent is 0.6 m high + the margin
     },
     // catch: the client catches at 1.0 m; 1.6 m accepts lag, checked on rewound positions
     catch: {
@@ -193,8 +192,8 @@ function shuffle(list, rand) {
     return list
 }
 
-// Wall pieces: every room edge, with door and vent openings cut out as gates.
-// gate is null for solid wall, otherwise the opening key ('d3' or 'v1').
+// Wall pieces: every room edge, with door openings cut out as gates.
+// gate is null for solid wall, otherwise the door key ('chapel+laundry').
 // glass: the piece is a wall of a glass room (map room.glass); sight passes it, reach does not.
 // A piece shared with an ordinary room is glass when either side is glass.
 function buildWalls(map, openings) {
@@ -486,18 +485,9 @@ class Match {
         return null
     }
 
-    _gateOpenForMove(key, role) {
-        return this._isDoor(key) ? this.doorOpen.has(key) : role === 'prey'
-    }
-
-    // doors are keyed by their room pair, so the kind comes from the map, not the key's first letter
-    _isDoor(key) {
-        const o = this.prep.openings.get(key)
-        return !!o && o.kind === 'door'
-    }
-
-    _gateOpenForSight(key) {
-        return this._isDoor(key) ? this.doorOpen.has(key) : true
+    // Doors are the only openings, for both roles: an open one passes bodies, sight and shots
+    _gateOpen(key) {
+        return this.doorOpen.has(key)
     }
 
     _blocked(ax, az, bx, bz, gateOpen, sight = false) {
@@ -513,12 +503,12 @@ class Match {
 
     // Seeing: positions, sightings, last seen. Glass does not block it.
     _sightBlocked(ax, az, bx, bz) {
-        return this._blocked(ax, az, bx, bz, (k) => this._gateOpenForSight(k), true)
+        return this._blocked(ax, az, bx, bz, (k) => this._gateOpen(k), true)
     }
 
     // Reaching: net shots and catches. Glass blocks it like any wall.
     _reachBlocked(ax, az, bx, bz) {
-        return this._blocked(ax, az, bx, bz, (k) => this._gateOpenForSight(k))
+        return this._blocked(ax, az, bx, bz, (k) => this._gateOpen(k))
     }
 
     _speedOf(p, now) {
@@ -979,7 +969,7 @@ class Match {
     // ─── movement ──────────────────────────────────────────────
 
     // Checks a jump height from the client. Returns the lift in cm to keep, or null for a move that is simply wrong
-    // (not a whole number in range, hidden, or in a vent). A height the jump cannot reach is cut, not refused:
+    // (not a whole number in range, or hidden). A height the jump cannot reach is cut, not refused:
     // a late or bunched sample on a slow connection is then not turned into a rubber-band snap.
     _refuseLift(reason) {
         this._liftWhy = reason
@@ -996,7 +986,6 @@ class Match {
             return 0
         }
         if (p.hidden) return this._refuseLift('hidden')
-        if (this.inVent(p)) return this._refuseLift('vent')
         if (!this._alive(p)) return this._refuseLift('dead')
         if (p.airSince === null) {
             if (now - p.groundAt < J.minGroundMs) return 0   // a new jump only after touching the ground: stays on the floor
@@ -1027,7 +1016,7 @@ class Match {
         let room = this._roomAt(x, z)
         let dist = Math.hypot(x - p.x, z - p.z)
         if (room === null) return [this._correction(p, 'outside', dist)]
-        if (!phasing && this._blocked(p.x, p.z, x, z, (k) => this._gateOpenForMove(k, p.role))) {
+        if (!phasing && this._blocked(p.x, p.z, x, z, (k) => this._gateOpen(k))) {
             // a wall, unless the move would pass with every door open: then the closed door was in the way
             const doorWay = !this._blocked(p.x, p.z, x, z, () => true)
             return [this._correction(p, doorWay ? 'door' : 'wall', dist)]
@@ -1091,7 +1080,6 @@ class Match {
         if (p.slowUntil > now) st.push('slowed')
         if (p.phasingUntil > now) st.push('phasing')
         if (data.lift > 0) st.push('jump')
-        if (this.inVent({ x: data.x, z: data.z })) st.push('vent')
         if (p.hidden) st.push('locker')
         if (now - this.startedAt < 3000) st.push('spawn')
         if (!st.length) st.push('walk')
@@ -1123,7 +1111,7 @@ class Match {
         const p = this._player(id)
         if (!p || !this._canAct(p) || typeof isOpen !== 'boolean') return []
         const door = this.prep.openings.get(key)
-        if (!door || door.kind !== 'door') return []
+        if (!door) return []
         if (Math.hypot(p.x - door.x, p.z - door.z) > RULES.door.rangeM) return [this._denied(p, 'setDoor', 'too far')]
         if (isOpen) this.doorOpen.add(key)
         else this.doorOpen.delete(key)
@@ -1172,8 +1160,7 @@ class Match {
                 const t = tH / hl                // distance along the 3D ray
                 const y = eye + dy * t           // height of the ray where it meets the prey
                 const base = (s.lift || 0) / 100   // feet of the body above the floor at the rewound time
-                const top = this.inVent(s) ? RULES.net.ventTopM : RULES.net.bodyTopM
-                if (y < base - slack || y > base + top + slack) continue
+                if (y < base - slack || y > base + RULES.net.bodyTopM + slack) continue
                 if (best && t >= best.t) continue
                 const hx = h.x + ux * tH
                 const hz = h.z + uz * tH
@@ -1245,17 +1232,6 @@ class Match {
         }
         const v = nearest ? nearest.f : highest
         return Math.round(v * 20) / 20
-    }
-
-    // A prey inside a vent: within the map's own vent opening (along the wall) and its wall depth (across)
-    inVent(p) {
-        for (const o of this.prep.openings.values()) {
-            if (o.kind !== 'vent') continue
-            const along = o.axis === 'x' ? p.x : p.z
-            const across = o.axis === 'x' ? p.z : p.x
-            if (along >= o.lo && along <= o.hi && Math.abs(across - o.line) <= PREY_BODY.ventHalfDepthM) return true
-        }
-        return false
     }
 
     // ─── decoy, breath, blackout: fear and the building ───

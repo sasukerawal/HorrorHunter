@@ -348,14 +348,19 @@ test('an open door lets a walker through, and only the player next to it may ope
     assert.equal(m.setDoor('p2', 'ambulance-bay+triage', false, T0 + 300)[0].type, 'denied')
 })
 
-test('vents are for prey only', () => {
-    const { m, map } = duel()
-    // the first hospital vent, from the map file: 0.8 m either side of it
-    const v = MAPS.hospital.vents[0]
-    teleport(m, map, 'p0', v.x, v.z - 0.8)
-    assert.equal(m.move('p0', { x: v.x, z: v.z + 0.8, ry: 0 }, T0 + 1000)[0].type, 'correction', 'hunter blocked')
-    teleport(m, map, 'p1', v.x, v.z - 0.8)
-    assert.equal(m.move('p1', { x: v.x, z: v.z + 0.8, ry: 0 }, T0 + 1000)[0].type, 'peerMoved', 'prey through the vent')
+test('every door on every map stops both roles when closed and lets both through, both ways, when open', () => {
+    for (const name of Object.keys(MAPS)) for (const d of MAPS[name].doors) {
+        const key = [d.a, d.b].sort().join('+')
+        const at = (s) => (d.axis === 'x' ? { x: d.x, z: d.z + s } : { x: d.x + s, z: d.z })
+        for (const id of ['p0', 'p1']) for (const s of [-0.8, 0.8]) {
+            const { m, map } = duel(name)
+            const from = at(s), to = at(-s)
+            teleport(m, map, id, from.x, from.z)
+            assert.equal(m.move(id, { ...to, ry: 0 }, T0 + 1000)[0].type, 'correction', `${name} ${key} closed for ${id}`)
+            assert.equal(m.setDoor(id, key, true, T0 + 1000)[0].type, 'doorChanged', `${name} ${key} opened by ${id}`)
+            assert.ok(!m.move(id, { ...to, ry: 0 }, T0 + 2000).some((e) => e.type === 'correction'), `${name} ${key} open for ${id}`)
+        }
+    }
 })
 
 test('phase ignores walls for its duration, has a cooldown, and needs no fear', () => {
@@ -1101,7 +1106,7 @@ function fuzzOne(name, seed) {
         } else if (op < 0.93) {
             collect(m.noise(actor, r() * 2, t))
         } else if (op < 0.94) {
-            collect(m.setDoor(actor, 'icu-ward+pharmacy', true, t))        // vents cannot be toggled
+            collect(m.setDoor(actor, 'chapel+pharmacy', true, t))          // no such door
         } else if (op < 0.945) {
             collect(m.move(actor, { x: NaN, z: 'bad', ry: 0 }, t))  // junk input
         } else if (op < 0.95) {
@@ -1264,7 +1269,6 @@ test('the body top used by the hit test is the drawn cat: eye minus the ear drop
     // 1.7 m eye, ears 0.895 m below it, 0.05 m hit margin: 0.855 m, from the same numbers as the file
     assert.equal(RULES.net.bodyTopM, Math.round((PREY_BODY.eyeM - PREY_BODY.earTopBelowEyeM + PREY_BODY.marginM) * 1000) / 1000)
     assert.equal(RULES.net.bodyTopM, 0.855)
-    assert.equal(RULES.net.ventTopM, 0.65)
 })
 
 test('a shot is a 3D ray: a level shot hits the body, above the ears or into the floor misses', () => {
@@ -1292,14 +1296,6 @@ test('a shot must be a unit vector; a bad vector is refused', () => {
     teleport(m, map, 'p0', -17, -13)
     assert.deepEqual(m.fire('p0', { dx: 1, dy: 1, dz: 0 }, T0 + 100), [])
     assert.deepEqual(m.fire('p0', { dx: 0, dy: 0, dz: 0 }, T0 + 100), [])
-})
-
-test('inVent uses the map vent rectangle: the opening along the wall, 0.25 m either side of it', () => {
-    const { m } = duel()
-    assert.equal(m.inVent({ x: -5, z: -8 }), true, 'the triage vent centre (hospital)')
-    assert.equal(m.inVent({ x: -5, z: -8.2 }), true, 'inside the 0.25 m depth')
-    assert.equal(m.inVent({ x: -5, z: -8.6 }), false, 'beyond the wall depth')
-    assert.equal(m.inVent({ x: -17, z: -13 }), false, 'middle of ambulance bay')
 })
 
 test('a catch needs the hunter to face the prey: behind is refused, 30 degrees is accepted, 60 is refused', () => {
@@ -1389,13 +1385,6 @@ test('jump: a fresh jump must wait for the ground; landing resets the air time',
     assert.equal(pl(m, 'p1').lift, 0, 'a new jump 40 ms after landing stays on the floor')
     m.move('p1', { x: -20, z: -7, ry: 0, lift: 50 }, T0 + 1500)
     assert.equal(pl(m, 'p1').lift, 50, 'after the ground gap the jump is kept')
-})
-
-test('jump: no height while in a vent', () => {
-    const { m, map } = duel('hospital', 3)
-    teleport(m, map, 'p1', -5, -8)   // the triage vent (see the inVent test)
-    assert.equal(m.inVent(pl(m, 'p1')), true)
-    assert.equal(m.move('p1', { x: -5, z: -8, ry: 0, lift: 50 }, T0 + 1000)[0].type, 'correction')
 })
 
 test('jump: a jumping body is hit at its height; aimed under it the net misses', () => {

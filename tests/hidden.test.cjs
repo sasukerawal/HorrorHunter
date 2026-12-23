@@ -62,7 +62,7 @@ function planRoute(mt, start, goalTest) {
     const X = (i) => x0 + i * R, Z = (j) => z0 + j * R
     const free = (i, j) => i >= 0 && j >= 0 && i < nx && j < nz && mt._roomAt(X(i), Z(j)) !== null
     // doors count as open for the plan (the walk opens each door it reaches, and the server checks that);
-    // walls and vent-less gaps stay closed: a wall gate of null always blocks in the server's own test
+    // walls stay closed: a wall gate of null always blocks in the server's own test
     const gate = () => true
     const id = (i, j) => i * nz + j
     const si = Math.round((start.x - x0) / R), sj = Math.round((start.z - z0) / R)
@@ -101,7 +101,7 @@ function planRoute(mt, start, goalTest) {
 // walks the route: one point every 50 ms (about 5 m/s). The server corrects any move it does not accept.
 async function walkRoute(prey, mt, route) {
     const corr0 = seen(prey, 'correction').length
-    const doors = [...mt.prep.openings.values()].filter((o) => o.kind === 'door')
+    const doors = [...mt.prep.openings.values()]
     const opened = new Set()
     for (let i = 1; i < route.length; i++) {
         const [x, z] = route[i], [px, pz] = route[i - 1]

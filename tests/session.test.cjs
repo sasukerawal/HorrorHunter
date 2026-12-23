@@ -1231,7 +1231,7 @@ test('out players do nothing: no moves, doors, pickups, hiding or noise', async 
         const x0 = p.x, z0 = p.z
         cs.emit('playerMove', { x: x0 + 1, z: z0, ry: 0, t: Date.now(), seq: 1 }); await settle()
         assert.equal(match.players.get(a).x, x0, 'no move')
-        const doorKey = match.prep.walls.find((w) => w.gate && match._isDoor(w.gate)).gate
+        const doorKey = match.prep.walls.find((w) => w.gate).gate
         assert.deepEqual(match.setDoor(a, doorKey, true, now), [], 'no door')
         assert.equal(match.doorOpen.has(doorKey), false)
         const pk = match.prep.pickups[0]

@@ -1,7 +1,7 @@
 // tests/helpers/honest-walk.cjs — a fake client that plays by the rules: it walks only where the map lets a player
 // walk (the same wall and room checks the server uses, from a Match built on the same map), at the speeds of
 // src/player.js (hunter 5.0 m/s, prey 6.25 m/s, fear adds up to 15 %, the prey dash is 2.5x for 0.3 s every 1.5 s),
-// it does not jump in a vent, and it takes its time from its own clock, so a late tick is walked, not skipped.
+// and it takes its time from its own clock, so a late tick is walked, not skipped.
 const HUNTER_SPEED = 5.0        // src/player.js HUNTER_BASE_SPEED
 const PREY_SPEED = 6.25         // src/player.js PREY_BASE_SPEED = 5 * 1.25
 const FEAR_SPEED_UP = 0.15      // server RULES.speed.fearBoost: prey speed rises by at most 15 % with fear
@@ -59,7 +59,7 @@ class HonestWalker {
         const g = this.geo
         if (g._roomAt(b.x, b.z) === null) return false
         if (this.cheat.through) return true
-        return !g._blocked(a.x, a.z, b.x, b.z, (k) => g._gateOpenForMove(k, this.role))
+        return !g._blocked(a.x, a.z, b.x, b.z, (k) => g._gateOpen(k))
     }
 
     // a random point inside the room the player stands in, reachable in a straight line
@@ -97,10 +97,10 @@ class HonestWalker {
         const nowS = nowMs / 1000
         const dt = this.last === null ? 0 : Math.min(0.5, (nowMs - this.last) / 1000)
         this.last = nowMs
-        // the jump: airborne 0.78 s, parabola height, never in a vent
+        // the jump: airborne 0.78 s, parabola height
         const sinceJump = (nowS + this.jumpOffset) % JUMP_EVERY_S
         this.lift = 0
-        if (this.role === 'prey' && sinceJump < 0.78 && !this.geo.inVent({ x: this.x, z: this.z })) {
+        if (this.role === 'prey' && sinceJump < 0.78) {
             const t = sinceJump
             this.lift = Math.max(0, Math.round((7 * t - 9 * t * t) * 100))
         }

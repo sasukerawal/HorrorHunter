@@ -29,7 +29,7 @@ function mulberry32(seed) {
 // Distance in doors from the origin room. Each room remembers the door it is entered by, so growth comes in from that side.
 export function growthPlan(L, origin) {
     const adj = new Map(L.rooms.map(r => [r.id, []]))
-    for (const d of [...L.doors, ...L.vents]) { adj.get(d.a).push({ to: d.b, d }); adj.get(d.b).push({ to: d.a, d }) }
+    for (const d of L.doors) { adj.get(d.a).push({ to: d.b, d }); adj.get(d.b).push({ to: d.a, d }) }
     const depth = new Map([[origin, 0]])
     const entry = new Map()
     const queue = [origin]

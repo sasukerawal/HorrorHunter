@@ -8,9 +8,6 @@ import overgrown from '../shared/maps/overgrown.json'
 
 export const MAPS = { hospital, lab, overgrown }
 
-// Vent rectangle half-thickness across the wall (wall is 0.3 m; add margin for the player box).
-const VENT_HALF_DEPTH = 0.5
-
 // The map build as a generator (see buildMapSteps). Its yields carry progress objects.
 export function* buildRuntimeSteps(scene, { quality = 'high', mapId = 'hospital' } = {}) {
     const json = MAPS[mapId] ?? MAPS.hospital
@@ -18,12 +15,6 @@ export function* buildRuntimeSteps(scene, { quality = 'high', mapId = 'hospital'
     prof('mapRuntime: after buildMap')
     const batched = yield* batchStaticMeshesSteps(scene, m.allRoomObjects)   // one draw call per material, rooms still switch on their own
     prof('batches')
-    // Vent rectangles from the map JSON: the passage runs along `axis`, `width` long.
-    const vents = json.vents.map((v, i) => ({
-        key: [v.a, v.b].sort().join('+'),
-        index: i, a: v.a, b: v.b, x: v.x, z: v.z, axis: v.axis, width: v.width,
-        zone: m.ventZones[i] ?? null,
-    }))
 
     return {
         ...m,
@@ -33,26 +24,6 @@ export function* buildRuntimeSteps(scene, { quality = 'high', mapId = 'hospital'
             m.dispose()
         },
         mapId: json.id,
-        vents,
-        // Eye height for a role inside a vent. Prey (0.6 m) fit the 1.2 m opening; the hunter is blocked.
-        ventAt(x, z) {
-            for (const v of vents) {
-                const along = v.axis === 'x' ? Math.abs(x - v.x) : Math.abs(z - v.z)
-                const across = v.axis === 'x' ? Math.abs(z - v.z) : Math.abs(x - v.x)
-                if (along <= v.width / 2 && across <= VENT_HALF_DEPTH) return v
-            }
-            return null
-        },
-        // Vent face zone: within reach across the wall, inside the opening's width. Prey crouch here,
-        // before the lintel (bottom at 1.2 m) would catch a standing body.
-        ventNear(x, z, reach) {
-            for (const v of vents) {
-                const along = v.axis === 'x' ? Math.abs(x - v.x) : Math.abs(z - v.z)
-                const across = v.axis === 'x' ? Math.abs(z - v.z) : Math.abs(x - v.x)
-                if (along <= v.width / 2 + 1.0 && across <= reach) return v
-            }
-            return null
-        },
         // Nearest monitor within range, or null.
         findNearestMonitor(pos, range = 2.5) {
             let best = null, bestD = range

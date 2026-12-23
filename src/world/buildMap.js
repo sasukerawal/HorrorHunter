@@ -389,37 +389,9 @@ export function* buildMapSteps(scene, mapJson, opts = {}) {
     }
 
     prof('doors')
-    // ── Vents: tall gap for prey, framed, with louvres above head height ──
-    // Prey pass under the 1.2 m opening. Hunters are stopped by the vent zones below.
-    for (const t of L.ventTops) {
-        const rk = t.rooms.slice().sort().join('+')
-        const tint = t.rooms.reduce((acc, id) => mul(acc, styleOf(id).tint), [1, 1, 1])
-        em.box('wall|' + rk, t.min, t.max, scale(mul(pal.wall, tint), 0.75), { ao: true })
-        addCollider(t.min, t.max, t.rooms)
-    }
-    for (const v of L.vents) {
-        const key = [v.a, v.b].sort().join('+')
-        const jt = WALL_T + 0.1
-        const half = v.width / 2
-        for (const sgn of [-1, 1]) {
-            const p = half + 0.05
-            if (v.axis === 'z') em.box('prop|' + key, [v.x - jt / 2, 0, v.z + sgn * p - 0.05], [v.x + jt / 2, 2.6, v.z + sgn * p + 0.05], pal.metal)
-            else em.box('prop|' + key, [v.x + sgn * p - 0.05, 0, v.z - jt / 2], [v.x + sgn * p + 0.05, 2.6, v.z + jt / 2], pal.metal)
-        }
-        // Grille on the solid part, so it reads as a vent at 1.2 m. Visual only.
-        for (let i = 0; i < 3; i++) {
-            const y = 1.45 + i * 0.22
-            if (v.axis === 'z') em.box('prop|' + key, [v.x - 0.07, y, v.z - half * 0.8], [v.x + 0.07, y + 0.05, v.z + half * 0.8], pal.metal)
-            else em.box('prop|' + key, [v.x - half * 0.8, y, v.z - 0.07], [v.x + half * 0.8, y + 0.05, v.z + 0.07], pal.metal)
-        }
-    }
-    const ventZones = L.ventZones.map(z => new THREE.Box3(new THREE.Vector3(...z.min), new THREE.Vector3(...z.max)))
+    // Props never become colliders next to a door, so the way through stays open.
+    const nearOpening = (ct) => L.doors.some(o => Math.hypot(o.x - ct[0], o.z - ct[2]) < 1.8)
 
-    // Props never become colliders next to a door or vent, so the way through stays open.
-    const openings = [...L.doors, ...L.vents]
-    const nearOpening = (ct) => openings.some(o => Math.hypot(o.x - ct[0], o.z - ct[2]) < 1.8)
-
-    prof('vents')
     // ── Landmark props per room ──
     const landmarks = LANDMARKS[mapJson.id] || {}
     const kinds = DRESS[mapJson.id] || ['crate', 'barrel']
@@ -469,10 +441,10 @@ export function* buildMapSteps(scene, mapJson, opts = {}) {
                 if (zones.length && probeHits(name, args)) return
                 run(() => PROPS[name](c, ...args))
             },
-            // Facing that points at the nearest door or vent: 'x+', 'x-', 'z+' or 'z-'.
+            // Facing that points at the nearest door: 'x+', 'x-', 'z+' or 'z-'.
             toward(x, z) {
                 let best = null
-                for (const o of [...L.doors, ...L.vents]) { const d = Math.hypot(o.x - x, o.z - z); if (!best || d < best.d) best = { o, d } }
+                for (const o of L.doors) { const d = Math.hypot(o.x - x, o.z - z); if (!best || d < best.d) best = { o, d } }
                 if (!best) return 'z+'
                 const dx = best.o.x - x, dz = best.o.z - z
                 return Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'x+' : 'x-') : (dz > 0 ? 'z+' : 'z-')
@@ -547,9 +519,9 @@ export function* buildMapSteps(scene, mapJson, opts = {}) {
             return hit
         }
         if (fn) fn(c, pal)
-        else dressRoom(c, r, kinds, [...L.doors, ...L.vents], r.x * 31 + r.z * 17 + r.w, 6)
+        else dressRoom(c, r, kinds, L.doors, r.x * 31 + r.z * 17 + r.w, 6)
         // Big rooms get cover that breaks long views.
-        if (r.w * r.d > 80) coverCount += coverRoom(c, r, COVER[mapJson.id] || kinds, [...L.doors, ...L.vents], r.x * 13 + r.z * 7 + r.d, 14, marks)
+        if (r.w * r.d > 80) coverCount += coverRoom(c, r, COVER[mapJson.id] || kinds, L.doors, r.x * 13 + r.z * 7 + r.d, 14, marks)
         // Cover pieces from map JSON "cover" ({room, x, z, kind, along}): solid, 0.8 to 1.2 m high. Barrel, crate, roots
         // (on a crate) and specimenJars collide from props.js; gurney, bed and benchSink get a collider of their footprint here.
         for (const t of mapJson.cover ?? []) {
@@ -580,7 +552,7 @@ export function* buildMapSteps(scene, mapJson, opts = {}) {
     prof('props: ' + profRoom)
     // ── Lockers: from JSON if given, else one per room that has a free wall ──
     const lockers = []
-    const doorPts = [...L.doors, ...L.vents].map(d => [d.x, d.z])
+    const doorPts = L.doors.map(d => [d.x, d.z])
     const spawnPts = []
     // Locker frame: ry turns the front. fx,fz points out of the front (ry 0 faces -z); rx,rz points across it.
     // The body is open at the front (the hidden player looks out through it); the front plate is its own mesh,
@@ -702,7 +674,7 @@ export function* buildMapSteps(scene, mapJson, opts = {}) {
     prof('pickups and monitors')
     // ── Spawns, exit and extraction centre ──
     const adj = new Map(L.rooms.map(r => [r.id, []]))
-    for (const d of [...L.doors, ...L.vents]) { adj.get(d.a).push(d.b); adj.get(d.b).push(d.a) }
+    for (const d of L.doors) { adj.get(d.a).push(d.b); adj.get(d.b).push(d.a) }
     const exitId = opts.exitRoom || (mapJson.exits && mapJson.exits[0]) || L.rooms[0].id
     const dist = bfs(adj, exitId)
     const far = [...dist.entries()].sort((a, b) => b[1] - a[1])
@@ -852,7 +824,6 @@ export function* buildMapSteps(scene, mapJson, opts = {}) {
         roomLights,
         roomBoxes: new Map(L.rooms.map(r => [r.id, [r.x0, r.z0, r.x1, r.z1]])),
         doors,
-        ventZones,
         lockers,
         healthPickups,
         monitors,

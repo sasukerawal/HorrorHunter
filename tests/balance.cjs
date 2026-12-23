@@ -90,29 +90,29 @@ function navFor(map) {
     if (navCache.has(map)) return navCache.get(map)
     const nodes = new Map()
     const edges = new Map()
-    const addEdge = (a, b, w, kind) => {
+    const addEdge = (a, b, w) => {
         if (!edges.has(a)) edges.set(a, [])
         if (!edges.has(b)) edges.set(b, [])
-        edges.get(a).push({ to: b, w, kind })
-        edges.get(b).push({ to: a, w, kind })
+        edges.get(a).push({ to: b, w })
+        edges.get(b).push({ to: a, w })
     }
     const roomOf = (id) => map.rooms.find((r) => r.id === id)
     for (const r of map.rooms) nodes.set('R:' + r.id, { x: r.x, z: r.z, room: r.id })
     for (const o of openingsOf(map)) {
         const id = 'D:' + o.key
-        nodes.set(id, { x: o.x, z: o.z, key: o.key, kind: o.kind })
+        nodes.set(id, { x: o.x, z: o.z, key: o.key })
         const ra = roomOf(o.a)
         const rb = roomOf(o.b)
-        addEdge('R:' + o.a, id, Math.hypot(o.x - ra.x, o.z - ra.z), o.kind)
-        addEdge(id, 'R:' + o.b, Math.hypot(o.x - rb.x, o.z - rb.z), o.kind)
+        addEdge('R:' + o.a, id, Math.hypot(o.x - ra.x, o.z - ra.z))
+        addEdge(id, 'R:' + o.b, Math.hypot(o.x - rb.x, o.z - rb.z))
     }
     const nav = { nodes, edges }
     navCache.set(map, nav)
     return nav
 }
 
-// Shortest room route; hunters may not use vents
-function routeRooms(nav, from, to, role) {
+// Shortest room route, through doors
+function routeRooms(nav, from, to) {
     const dist = new Map([[from, 0]])
     const prev = new Map()
     const open = new Set([from])
@@ -122,7 +122,6 @@ function routeRooms(nav, from, to, role) {
         open.delete(cur)
         if (cur === to) break
         for (const e of nav.edges.get(cur) || []) {
-            if (role === 'hunter' && e.kind === 'vent') continue
             const nd = dist.get(cur) + e.w
             if (nd < (dist.has(e.to) ? dist.get(e.to) : Infinity)) {
                 dist.set(e.to, nd)
@@ -217,7 +216,7 @@ function play(mapName, n, seed, over = {}, opts = {}) {
         let step = speed * dt * 0.95
         while (bot.route.length && step > 0) {
             const wp = bot.route[0]
-            if (wp.kind === 'door' && Math.hypot(p.x - wp.x, p.z - wp.z) <= 2.5) out.push(...record(m.setDoor(id, wp.key, true, now)))
+            if (wp.key && Math.hypot(p.x - wp.x, p.z - wp.z) <= 2.5) out.push(...record(m.setDoor(id, wp.key, true, now)))
             const d = Math.hypot(wp.x - p.x, wp.z - p.z)
             if (d < 0.2) { bot.route.shift(); continue }
             const k = Math.min(1, step / d)
@@ -240,12 +239,12 @@ function play(mapName, n, seed, over = {}, opts = {}) {
         const to = roomAt(map, x, z, 0.05)
         bot.goal = { x, z }
         if (!from || !to || from === to) { bot.route = [{ x, z }]; return }
-        const path = routeRooms(nav, 'R:' + from, 'R:' + to, p.role)
+        const path = routeRooms(nav, 'R:' + from, 'R:' + to)
         if (!path) { bot.route = [{ x, z }]; return }
         const pts = []
         for (const node of path.slice(1)) {
             const nd = nav.nodes.get(node)
-            if (nd.kind) pts.push({ x: nd.x, z: nd.z, key: nd.key, kind: nd.kind })
+            if (nd.key) pts.push({ x: nd.x, z: nd.z, key: nd.key })
         }
         pts.push({ x, z })
         bot.route = pts

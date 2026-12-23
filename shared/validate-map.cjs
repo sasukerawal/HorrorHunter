@@ -1,16 +1,15 @@
 // shared/validate-map.cjs — checks a map file against shared/README.md and docs/MAPS.md.
 // validateMap(map) returns a list of problems; an empty list means the map passes.
 // Also exports geometry helpers for server/match.cjs (pure, no randomness, no timers):
-//   openingsOf(map)  -> doors and vents with their wall line, span and key ('d0', 'v1', ...)
+//   openingsOf(map)  -> doors with their wall line, span and key ('chapel+laundry')
 //   roomAt(map, x, z, tol?) -> id of the room holding a point, or null
 //   createGraph(map) -> { walk(p, q) }: walking distance through doors only
 'use strict'
 
 const EPS = 0.01
 const WALL_MARGIN = 0.6          // items keep this far from walls (lockers may touch one)
-const DOOR_CLEARANCE = 1.5       // items keep this far from door and vent openings
-const VENT_WIDTH = 1.2
-const DOOR_WIDTH_RANGE = [0.9, 3]
+const DOOR_CLEARANCE = 1.5       // items keep this far from door openings
+const DOOR_WIDTH_RANGE = [1.4, 3]  // both roles must walk through with room to spare (body 0.7 m wide, src/player.js radius 0.35)
 const LOCKER_ALONG = 1.0         // locker width along the wall
 const LOCKER_DEPTH = 0.6         // locker depth out from the wall
 const LOCKER_WALL_TOL = 0.05     // back of a locker must sit this close to its wall
@@ -63,25 +62,21 @@ function rectSegDist(rect, ax, az, bx, bz) {
     return best
 }
 
-// Doors and vents. axis 'x' means the wall runs along x (constant z); 'z' the reverse.
+// Doors, the only openings. axis 'x' means the wall runs along x (constant z); 'z' the reverse.
 // line = the wall's constant coordinate, lo/hi = the opening's span along the wall.
 function openingsOf(map) {
     const out = []
-    const add = (list, kind) => {
-        if (!Array.isArray(list)) return
-        list.forEach((o, index) => {
-            if (!isObj(o) || !isNum(o.x) || !isNum(o.z) || !isNum(o.width)) return
-            const line = o.axis === 'x' ? o.z : o.x
-            const along = o.axis === 'x' ? o.x : o.z
-            out.push({
-                key: [o.a, o.b].sort().join('+'),   // e.g. 'ambulance-bay+triage': the same key the client uses
-                kind, index, a: o.a, b: o.b, axis: o.axis, x: o.x, z: o.z, width: o.width,
-                line, lo: along - o.width / 2, hi: along + o.width / 2,
-            })
+    if (!Array.isArray(map.doors)) return out
+    map.doors.forEach((o, index) => {
+        if (!isObj(o) || !isNum(o.x) || !isNum(o.z) || !isNum(o.width)) return
+        const line = o.axis === 'x' ? o.z : o.x
+        const along = o.axis === 'x' ? o.x : o.z
+        out.push({
+            key: [o.a, o.b].sort().join('+'),   // e.g. 'ambulance-bay+triage': the same key the client uses
+            index, a: o.a, b: o.b, axis: o.axis, x: o.x, z: o.z, width: o.width,
+            line, lo: along - o.width / 2, hi: along + o.width / 2,
         })
-    }
-    add(map.doors, 'door')
-    add(map.vents, 'vent')
+    })
     return out
 }
 
@@ -98,11 +93,11 @@ function roomAt(map, x, z, tol = 0) {
     return null
 }
 
-// Walking distance through doors (vents are prey-only, so they are not counted).
+// Walking distance through doors.
 // Rooms are convex, so straight legs inside a room are exact; the route bends only at door centres.
 // walk(p, q) takes { x, z, room } objects and returns Infinity when no route exists.
 function createGraph(map) {
-    const doors = openingsOf(map).filter((o) => o.kind === 'door')
+    const doors = openingsOf(map)
     const n = doors.length
     const share = (i, j) => [doors[i].a, doors[i].b].some((r) => r === doors[j].a || r === doors[j].b)
     const D = doors.map((_, i) => doors.map((__, j) => {
@@ -190,20 +185,20 @@ function validateMap(map, options = {}) {
         }
     }
 
-    // --- doors and vents ---
-    const checkOpenings = (items, kind) => {
-        if (items === undefined) return
-        if (!Array.isArray(items)) { add(`${kind}s must be a list`); return }
-        items.forEach((o, i) => {
-            const label = `${kind} ${i}`
+    // --- doors ---
+    // Only doors: an opening that one role cannot pass is a mistake, so an old "vents" list is refused.
+    if (map.vents !== undefined) add('vents are not allowed: every opening must be a door that both roles can walk through')
+    if (map.doors !== undefined && !Array.isArray(map.doors)) add('doors must be a list')
+    else {
+        ;(map.doors || []).forEach((o, i) => {
+            const label = `door ${i}`
             if (!isObj(o) || !rooms.has(o.a) || !rooms.has(o.b) || o.a === o.b) {
                 add(`${label} must join two different known rooms`)
                 return
             }
             if (o.axis !== 'x' && o.axis !== 'z') { add(`${label} axis must be "x" or "z"`); return }
             if (!isNum(o.x) || !isNum(o.z) || !isNum(o.width)) { add(`${label} needs numeric x, z, width`); return }
-            if (kind === 'vent' && Math.abs(o.width - VENT_WIDTH) > EPS) add(`${label} must be ${VENT_WIDTH} m wide`)
-            if (kind === 'door' && (o.width < DOOR_WIDTH_RANGE[0] || o.width > DOOR_WIDTH_RANGE[1])) {
+            if (o.width < DOOR_WIDTH_RANGE[0] || o.width > DOOR_WIDTH_RANGE[1]) {
                 add(`${label} width must be between ${DOOR_WIDTH_RANGE[0]} and ${DOOR_WIDTH_RANGE[1]} m`)
             }
             const ra = rooms.get(o.a)
@@ -220,9 +215,7 @@ function validateMap(map, options = {}) {
             }
         })
     }
-    checkOpenings(map.doors, 'door')
-    checkOpenings(map.vents, 'vent')
-    if (problems.some((p) => /^(door|vent) /.test(p))) return problems
+    if (problems.some((p) => /^(door|doors|vents) /.test(p))) return problems
 
     const openings = openingsOf(map)
     for (let i = 0; i < openings.length; i++) {
@@ -238,7 +231,6 @@ function validateMap(map, options = {}) {
     const ids = [...rooms.keys()]
     const adj = new Map(ids.map((id) => [id, new Set()]))
     for (const o of openings) {
-        if (o.kind !== 'door') continue
         adj.get(o.a).add(o.b)
         adj.get(o.b).add(o.a)
     }
@@ -262,7 +254,7 @@ function validateMap(map, options = {}) {
     }
     for (const id of ids) {
         const count = openings.filter((o) => o.a === id || o.b === id).length
-        if (count < 2) add(`room ${id} has fewer than two exits (doors and vents)`)
+        if (count < 2) add(`room ${id} has fewer than two doors`)
     }
     if (ids.length > 2) {
         for (const id of ids) {
@@ -363,7 +355,7 @@ function validateMap(map, options = {}) {
     if (options.exitClearance) {
         // --- heart monitors ---
         // A prey can calm a monitor in the room it sits in, so no monitor may be in a possible exit room, and at most one
-        // may be in a room directly next to an exit (through a door or a vent). Monitors also stay at least 6 m apart.
+        // may be in a room directly next to an exit (through a door). Monitors also stay at least 6 m apart.
         const monitorList = Array.isArray(map.monitors) ? map.monitors : []
         const nearExit = new Set(exitIds)
         for (const o of openings) {
@@ -381,7 +373,7 @@ function validateMap(map, options = {}) {
 
         // --- cover pieces (the 5 m sight-break rule) ---
         // Each cover entry names a solid piece, its kind and its direction. Per map: at least four kinds, no kind more than
-        // four times, never the same kind in two rooms that share a door, and no piece in front of a door, vent, monitor,
+        // four times, never the same kind in two rooms that share a door, and no piece in front of a door, monitor,
         // locker or pickup (a flat wall of cover there is not allowed).
         const COVER_KINDS = ['barrel', 'crate', 'roots', 'specimenJars', 'gurney', 'bed', 'benchSink']
         const coverList = Array.isArray(map.cover) ? map.cover : []
@@ -394,7 +386,7 @@ function validateMap(map, options = {}) {
             const r = rooms.get(c.room)
             if (!r) { add(`cover ${i} is in unknown room ${c.room}`); return }
             if (c.x < r.x0 + 0.6 || c.x > r.x1 - 0.6 || c.z < r.z0 + 0.6 || c.z > r.z1 - 0.6) add(`cover ${i} is closer than 0.6 m to a wall`)
-            openings.forEach((o) => { if (Math.hypot(o.x - c.x, o.z - c.z) < 2.5) add(`cover ${i} is within 2.5 m of a ${o.kind} (${o.key})`) })
+            openings.forEach((o) => { if (Math.hypot(o.x - c.x, o.z - c.z) < 2.5) add(`cover ${i} is within 2.5 m of a door (${o.key})`) })
             ;(map.monitors || []).forEach((m, j) => { if (Math.hypot(m.x - c.x, m.z - c.z) < 2.5) add(`cover ${i} is within 2.5 m of monitor ${j}`) })
             ;(map.lockers || []).forEach((l, j) => { if (isNum(l?.x) && Math.hypot(l.x - c.x, l.z - c.z) < 2.5) add(`cover ${i} is within 2.5 m of locker ${j}`) })
             ;(map.pickups || []).forEach((p, j) => { if (isNum(p?.x) && Math.hypot(p.x - c.x, p.z - c.z) < 2.0) add(`cover ${i} is within 2 m of pickup ${j}`) })
@@ -415,7 +407,6 @@ function validateMap(map, options = {}) {
         // The exit door sits on the room wall farthest from any door (same rule as the engine: first wall wins a tie).
         // Nothing may stand in the 1.3 m strip that runs 1.5 m out from that door, and nothing may block the
         // line of sight from the room centre to the door.
-        const doorsOnly = openings.filter((o) => o.kind === 'door')
         for (const id of exitIds) {
             const r = rooms.get(id)
             if (!r) continue
