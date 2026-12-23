@@ -34,6 +34,9 @@ window.addEventListener('error', (e) =>
 window.addEventListener('unhandledrejection', (e) =>
     console.error('[GAME PROMISE ERROR]', e.reason))
 
+// PLAY AGAIN reloads the page; the saved seat then leads back to the same room
+document.getElementById('btn-play-again')?.addEventListener('click', () => location.reload())
+
 const socket = io(import.meta.env.VITE_BACKEND_URL || undefined)
 const net = createNet({ socket, storage: sessionStorage })
 const spectate = new Spectate(net)   // a player who is out watches a living prey
