@@ -174,7 +174,7 @@ export class Features {
     // ─── what the server says ───────────────────────────────
 
     _decoy(d) {
-        this.audio?.playAt(DECOY_SOUND, d.x, d.z)   // the sound where it lands: no thrower is named
+        this.audio?.playAt(DECOY_SOUND, d.x, d.z, { vol: 0.9 })   // the sound where it lands: no thrower is named
     }
 
     _arc(from, to) {

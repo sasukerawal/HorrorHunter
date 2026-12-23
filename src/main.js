@@ -681,7 +681,7 @@ function updateCalmHint() {
     const now = performance.now()
     if (now >= calmBeepAt) {
         audio.playCalmBeep()
-        calmBeepAt = now + 250 + 950 * (nearD / CALM_HINT_RANGE)   // closer: faster beeps
+        calmBeepAt = now + 700 + 900 * (nearD / CALM_HINT_RANGE)   // closer: faster beeps
     }
 }
 function resetMatchEvents() {
