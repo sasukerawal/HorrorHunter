@@ -26,6 +26,7 @@ import { VoiceChat } from './voice.js'
 import * as THREE from 'three'
 import * as effectsHook from './effectsHook.js'
 import { matchSecondsLeft, finalAtFromExit } from './matchClock.js'
+import { getSetting, onSetting } from './settings.js'
 
 // Surface any runtime error loudly — a crashed RAF loop otherwise looks like
 // "nothing works" (no shooting, no movement) with an empty screen.
@@ -59,6 +60,15 @@ net.on('blackout', ({ room }) => { if (room && engine.findRoomContaining(player.
 const _camDir = new THREE.Vector3()        // the camera's forward direction, for the listener yaw
 const ownDoor = createOwnDoorGate()                // our own door presses; the server echo of one is skipped
 const voice = new VoiceChat(socket, audio)
+// the mic setting: off = the page never opens the microphone, and phones show no talk button
+const syncMic = () => {
+    voice.setMicEnabled(getSetting('mic') !== 'off')
+    document.getElementById('m-ptt')?.classList.toggle('hidden', getSetting('mic') === 'off')
+}
+syncMic()
+onSetting((name) => { if (name === 'mic') syncMic() })
+voice.mayAskMic = () => lobby.micExplained()
+voice.talkHint = () => touchUi ? 'HOLD 🎙 TO TALK' : 'HOLD V TO TALK'
 
 // Graphics context lost: show a short notice and pause the loop and input until restored
 let contextLost = false
@@ -169,6 +179,7 @@ const unlockAudioFromGesture = () => {
 for (const id of ['btn-host', 'btn-join', 'btn-start-game']) {
     document.getElementById(id)?.addEventListener('click', unlockAudioFromGesture)
 }
+document.getElementById('ui-overlay')?.addEventListener('click', unlockAudioFromGesture, { once: true })   // a guest who came by link presses none of those
 
 voice.onPanicCue = (_fromId, type = 'panic') => {
     const dist = player ? player.getPeerDistance() : Infinity
@@ -246,6 +257,7 @@ function endMatchUi() {
 }
 function releaseTouchState() {
     for (const z of touchZones) z.reset()
+    voice.pttHeld(false)   // V let go outside the window is never heard: do not keep sending
     player?.releaseInputs()
 }
 window.addEventListener('blur', releaseTouchState)
@@ -934,7 +946,7 @@ function setupMobileControls() {
 
     const mPtt = document.getElementById('m-ptt')
     if (mPtt) {
-        mPtt.classList.remove('hidden')
+        syncMic()
         makeTouchZone(mPtt, {
             onStart: () => voice.pttHeld(true),
             onEnd:   () => voice.pttHeld(false),

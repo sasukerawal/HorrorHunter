@@ -92,16 +92,22 @@
 
     <!-- Device test panel (bottom-left of lobby) -->
     <div id="lobby-test-panel">
-      <div class="test-panel-title">DEVICE CHECK</div>
+      <div class="test-panel-title">VOICE CHAT</div>
+      <button id="btn-mic" class="btn-test" type="button" role="switch" aria-checked="true" aria-describedby="mic-note">MICROPHONE: ON</button>
       <div id="test-mic-bar-wrap" class="hidden">
         <div class="test-label">MIC LEVEL</div>
         <div id="test-mic-bar"><div id="test-mic-fill"></div></div>
-        <div id="test-mic-status"></div>
+        <div id="test-mic-status" role="status"></div>
       </div>
       <div class="test-btns">
-        <button id="btn-test-mic" class="btn-test">🎙 MIC</button>
+        <button id="btn-test-mic" class="btn-test" type="button">🎙 TEST MIC</button>
       </div>
-      <p class="mic-note">Voice is sent only while V is held. The microphone is not used for fear.</p>
+      <div id="mic-note" class="mic-note">
+        <p class="mic-when-on">The mic is for talking to other players. It opens when you press TEST MIC, or when you first hold <span class="talk-v">V</span><span class="touch-only">🎙</span> in a match. Your voice is sent only while you hold it. Nothing is recorded.</p>
+        <p class="mic-when-on">Voice links run directly between players, so others in the room can see your IP address. If that fails, voice goes through our server.</p>
+        <p class="mic-when-on">As prey, loud sounds near your open mic can alert the hunter. They never change your fear.</p>
+        <p class="mic-when-off hidden">The game does not use your microphone. You still hear others, and you can do everything in the game without it.</p>
+      </div>
     </div>
 
     <div class="lobby-container">
@@ -119,14 +125,18 @@
       </div>
 
       <div id="room-code-panel" style="display:none">
+        <div class="room-cols">
+        <div class="room-col">
         <p class="code-label">ROOM CODE</p>
         <div class="code-row">
           <div id="room-code" class="room-code">----</div>
           <button id="btn-copy-code" class="btn btn-copy">📋 COPY</button>
+          <button id="btn-share-link" class="btn btn-copy" type="button">🔗 SHARE LINK</button>
         </div>
-        <p class="code-hint">Share this code with your opponents</p>
         <p id="player-count" class="player-count">Players: 1/8</p>
         <ul id="player-list" class="player-list"></ul>
+        </div>
+        <div class="room-col">
         <label class="map-row">MAP
           <select id="map-select" class="map-select">
             <option value="hospital">The Hospital</option>
@@ -134,14 +144,19 @@
             <option value="overgrown">The Overgrown Wing</option>
           </select>
         </label>
-        <button id="btn-start-game" class="btn btn-start hidden">🎮 START GAME</button>
-        <span id="start-msg" class="status-msg"></span>
+        <button id="btn-start-game" class="btn btn-start hidden" aria-describedby="start-why">🎮 START GAME</button>
+        <p id="start-why" class="start-why" role="status"></p>
+        <p id="start-msg" class="status-msg" role="status"></p>
         <button id="btn-leave-lobby" class="btn btn-copy leave-lobby" type="button">LEAVE ROOM</button>
+        </div>
+        </div>
+        <p class="mic-short mic-when-on">🎙 In the match, hold <span class="talk-v">V</span><span class="touch-only">🎙</span> to talk: your browser then asks for the mic. Voice links can show players in this room your IP address. <button class="open-privacy link-btn" type="button">More about voice and privacy</button></p>
       </div>
 
-      <p id="status-msg" class="status-msg">Choose to Host or Join a game</p>
+      <p id="status-msg" class="status-msg" role="status">Choose to Host or Join a game</p>
 
       <button id="btn-credits" class="btn btn-credits" type="button">CREDITS</button>
+      <button id="btn-privacy" class="btn btn-credits open-privacy" type="button">PRIVACY</button>
       <button id="btn-heart" class="btn btn-credits" type="button">HEARTBEAT: FULL</button>
     </div>
 
@@ -192,6 +207,49 @@
         </ul>
         <button id="btn-credits-close" class="btn btn-host credit-close" type="button">BACK</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Privacy: every line here is checked against the code; change it when the code changes -->
+  <div id="privacy-panel" class="hidden" role="dialog" aria-modal="true" aria-labelledby="privacy-title">
+    <div class="credits-box" tabindex="-1">
+      <h2 id="privacy-title" class="credits-title">PRIVACY</h2>
+      <p>There are no accounts, no ads and no tracking in this game. It never uses your camera.</p>
+
+      <h3>Microphone</h3>
+      <ul>
+        <li>It opens only when you press TEST MIC, or when you first hold the talk button in a match. The test stays on your device.</li>
+        <li>After that first press the mic stays open until you press PLAY AGAIN or close the page. Your voice is sent only while you hold the button.</li>
+        <li>The game records no voice, neither on your device nor on our server.</li>
+        <li>If you are prey, your device listens for loud sounds and heavy breathing while the mic is open, also between presses. It then sends a short signal, no sound, and a hunter who is close gets a warning. Your fear is not changed.</li>
+        <li>MICROPHONE: OFF in the lobby means it is never opened. You still hear others.</li>
+      </ul>
+
+      <h3>Voice links and your IP address</h3>
+      <ul>
+        <li>When a match starts, your browser makes direct links to the other players, also with your mic off, so that you can hear them. Others in the room can then see your IP address. Play with people you trust.</li>
+        <li>To set up the links, your browser asks public servers of Google, Cloudflare and Twilio. They see your IP address too.</li>
+        <li>When a direct link does not work, voice passes through a server on the way. Ours passes it on and does not keep it.</li>
+      </ul>
+
+      <h3>On your device</h3>
+      <ul>
+        <li>Your settings, including the heartbeat sound and the microphone switch.</li>
+        <li>Notes that a tip has been shown: turning your phone, the heartbeat and the mic text.</li>
+        <li>Until you close the tab: your room code, a player number and a secret key, so that a reload brings you back to your match.</li>
+      </ul>
+      <p>Clearing the site data in your browser removes all of this.</p>
+
+      <h3>On our server</h3>
+      <ul>
+        <li>Rooms and matches are kept in memory only, and are gone when the room closes.</li>
+        <li>Your IP address is used in memory to limit wrong room codes, for about a minute. The game does not write it to its log.</li>
+        <li>The companies that host the site and the server can keep their own technical logs, as with any website.</li>
+      </ul>
+
+      <h3>Fonts</h3>
+      <p>The fonts come from Google Fonts, so Google sees your IP address when the page loads.</p>
+      <button id="btn-privacy-close" class="btn btn-host credit-close" type="button">BACK</button>
     </div>
   </div>
 
