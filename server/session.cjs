@@ -22,6 +22,9 @@ const SIGHT_M = 40        // line of sight counts up to this far
 const NEAR_M = 15         // through walls, within this straight distance: footsteps and heartbeat
 const round2 = (v) => Math.round(v * 100) / 100
 const LEAD_M = 1          // a shown player stays shown to NEAR_M + LEAD_M, so nobody pops in at the edge
+// A waiting room keeps the seat of a player whose connection dropped: a phone drops it when the host switches to
+// another app to send the link. Longer than in a match, where others are being held up.
+const WAITING_AWAY_MS = 120000
 const GRACE_MS = 300      // a player who drops out of view stays shown this long
 const RELAY_MS = 50       // a pair with line of sight: at most one position every 50 ms (20 per second)
 const NEAR_RELAY_MS = 100 // a pair related by distance only (no line of sight): 10 per second
@@ -434,6 +437,11 @@ function attachSession(io, options = {}) {
     }
 
     const tickLobby = (lobby, now) => {
+        if (lobby.state === 'waiting') {
+            const gone = lobby.players.filter((p) => p.socketId === null && p.goneAt != null && now - p.goneAt >= WAITING_AWAY_MS)
+            for (const p of gone) dropPlayer(lobby, p)   // deletes the room when it is empty
+            return
+        }
         if (lobby.state === 'ended') {
             // A closed page is dropped after away.limitMs. An open results page keeps its place much longer: it does
             // not count for START (isHere), so it holds nobody up, and it can still press PLAY AGAIN
@@ -507,7 +515,7 @@ function attachSession(io, options = {}) {
             if (!knownMap(mapName)) return false
             const pid = crypto.randomBytes(6).toString('hex')
             const token = crypto.randomBytes(24).toString('hex')
-            const lobby = { code: randomCode(), addr: socket.data.addr, mapName, host: pid, state: 'waiting', match: null, ticks: 0,
+            const lobby = { code: randomCode(), addr: socket.data.addr, mapName, host: pid, owner: pid, state: 'waiting', match: null, ticks: 0,
                 vis: new Map(), players: [{ pid, token, socketId: socket.id, slot: 0, back: true }] }
             lobbies.set(lobby.code, lobby)
             socket.join(lobby.code)
@@ -556,6 +564,7 @@ function attachSession(io, options = {}) {
             p.socketId = socket.id
             p.goneAt = null
             p.back = true   // came back to the room (after a match: this is the PLAY AGAIN reload)
+            if (lobby.state === 'waiting' && p.pid === lobby.owner) lobby.host = p.pid   // whoever made the room gets it back
             passHost(lobby) // a host that is not back yet hands over to the first player who is
             socket.join(lobby.code)
             socket.data.lobbyCode = lobby.code
@@ -770,10 +779,8 @@ function attachSession(io, options = {}) {
             if (lobby.state === 'ingame' && lobby.match) {
                 route(lobby, lobby.match.setAway(pid, clock()))
                 afterAction(lobby)
-            } else if (lobby.state === 'waiting') {
-                removePlayer(lobby, pid)
             } else {
-                // ended: the player may come back with its token within away.limitMs
+                // waiting or ended: the player may come back with its token (WAITING_AWAY_MS, or away.limitMs after a match)
                 p.goneAt = clock()
                 passHost(lobby)
                 lobbyUpdate(lobby)

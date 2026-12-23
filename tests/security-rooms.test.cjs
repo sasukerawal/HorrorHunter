@@ -114,7 +114,7 @@ test('an error in one match does not stop the server; that room is closed and th
     assert.ok(await make(one.cs[0]), 'its players can make a new room')
 }))
 
-test('one address can neither fill all the rooms nor open connections without end', () => setup({ maxLobbiesPerAddress: 2, maxSocketsPerAddress: 4, trustProxy: true }, async ({ client }) => {
+test('one address can neither fill all the rooms nor open connections without end', () => setup({ maxLobbiesPerAddress: 2, maxSocketsPerAddress: 4, trustProxy: true }, async ({ s, client }) => {
     const from = (ip) => client({ 'x-forwarded-for': ip })
     const cs = []
     for (let i = 0; i < 4; i++) { cs.push(await from('203.0.113.5')); await make(cs[i]) }
@@ -126,7 +126,9 @@ test('one address can neither fill all the rooms nor open connections without en
     assert.ok(await make(other), 'another address is not touched')
     cs[0].close(); await sleep(50)
     const again = await from('203.0.113.5')
-    assert.ok(await make(again), 'a closed connection and its room count no more')
+    assert.ok(!(await make(again)), 'a dropped room still counts while its seat is kept: no endless rooms by dropping out')
+    s.step(125000)
+    assert.ok(await make(again), 'after two minutes it counts no more')
 }))
 
 test('the address: Cloudflare\'s own header goes before x-forwarded-for, which a client can start itself', () => setup({ maxLobbiesPerAddress: 1, trustProxy: true }, async ({ client }) => {
@@ -153,4 +155,36 @@ test('seat tokens and addresses reach nobody else: every message to the others i
         for (const p of lobby.players) if (p.socketId !== c.id) assert.ok(!text.includes(p.token), 'a token of another player')
         assert.ok(!text.includes('203.0.113.77'), 'an address')
     }
+}))
+
+test('a host alone who loses the connection (app switch to send the link) keeps the room, and a friend can join meanwhile', () => setup({}, async ({ s, client }) => {
+    const a = await client(), ra = await make(a)
+    a.close(); await sleep(60)
+    s.step(60000)
+    const b = await client()
+    b.emit('joinLobby', { code: ra.code }); await sleep(60)
+    assert.ok(last(b, 'lobbyJoined'), JSON.stringify(errors(b)))
+    const back = await client()
+    back.emit('rejoinLobby', { code: ra.code, token: ra.token }); await sleep(60)
+    assert.equal(last(back, 'lobbyJoined')?.you, ra.you)
+    assert.equal(last(b, 'lobbyUpdate').host, ra.you, 'the maker of the room is host')
+    back.emit('startGame', {}); await sleep(60)
+    assert.ok(last(b, 'spawned'))
+}))
+
+test('the maker of a room gets the host role back after a short drop with a guest in the room', () => setup({}, async ({ client }) => {
+    const a = await client(), b = await client(), ra = await make(a)
+    b.emit('joinLobby', { code: ra.code }); await sleep(40)
+    a.close(); await sleep(60)
+    assert.notEqual(last(b, 'lobbyUpdate').host, ra.you, 'the guest can go on meanwhile')
+    const back = await client()
+    back.emit('rejoinLobby', { code: ra.code, token: ra.token }); await sleep(60)
+    assert.equal(last(b, 'lobbyUpdate').host, ra.you)
+}))
+
+test('a waiting room whose players never come back is gone after two minutes', () => setup({}, async ({ s, client }) => {
+    const a = await client(); await make(a)
+    a.close(); await sleep(60)
+    s.step(100000); assert.equal(s.lobbies.size, 1)
+    s.step(25000); assert.equal(s.lobbies.size, 0)
 }))
