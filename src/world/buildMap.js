@@ -1,6 +1,7 @@
 // src/world/buildMap.js — builds one of the three maps from shared/maps JSON.
 // Returns the same fields engine.js reads from generateMap(), plus dispose() and setOcclusion().
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { computeLayout, WALL_H, WALL_T, DOOR_H } from './layout.js'
 import { Emitter } from './emitter.js'
 import { makeSurfaceSteps } from './textures.js'
@@ -106,7 +107,7 @@ export function* buildMapSteps(scene, mapJson, opts = {}) {
         prop: addGrime(lit(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })), GRIME[mapJson.id] ?? GRIME.hospital),
         lamp: M(dimByRole(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }))),
         water: M(new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide })),
-        door: addGrime(lit(new THREE.MeshLambertMaterial({ color: new THREE.Color(...pal.door) })), GRIME[mapJson.id] ?? GRIME.hospital),
+        door: addGrime(lit(new THREE.MeshLambertMaterial({ color: new THREE.Color(...pal.door), vertexColors: true })), GRIME[mapJson.id] ?? GRIME.hospital),
         pickup: M(new THREE.MeshBasicMaterial({ vertexColors: true })),
         pickupGlow: M(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })),
         proxy: M(new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })),
@@ -342,15 +343,31 @@ export function* buildMapSteps(scene, mapJson, opts = {}) {
     }
 
     prof('walls')
-    // ── Doors: hinged panel, collider, and a mesh the engine hides when open ──
+    // ── Doors: panel with its handles and windows in one mesh (they move and disappear with it), and a collider ──
+    const relDoor = (rgb) => rgb.map((v, i) => v / Math.max(0.01, pal.door[i]))   // the material multiplies by the door colour
     const doors = []
     for (const d of L.doors) {
         const key = [d.a, d.b].sort().join('+')
         const h = DOOR_H
         const along = d.width - 0.05
-        const panelGeo = trackGeo(d.axis === 'z'
-            ? new THREE.BoxGeometry(0.1, h, along)
-            : new THREE.BoxGeometry(along, h, 0.1))
+        const onZ = d.axis === 'z'
+        // size and centre: a = along the door, y = height, t = through it
+        const part = (a, hy, t, ca, y, ct, rgb) => {
+            const g = onZ ? new THREE.BoxGeometry(t, hy, a) : new THREE.BoxGeometry(a, hy, t)
+            g.translate(onZ ? ct : ca, y - h / 2, onZ ? ca : ct)
+            g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(g.attributes.position.count).fill(rgb).flat(), 3))
+            return g
+        }
+        const parts = [part(along, h, 0.1, 0, h / 2, 0, [1, 1, 1])]
+        // Handle on both faces, 1 m up; every second door gets a lit window on both faces.
+        for (const f of [-1, 1]) parts.push(part(onZ ? 0.12 : 0.24, 0.1, 0.09, onZ ? 0.24 : 0, 1, f * 0.095, relDoor(pal.metal)))
+        const solidVerts = parts.reduce((n, g) => n + g.attributes.position.count, 0)
+        if (q.detail && (Math.round(d.x * 3 + d.z) % 2 === 0)) {
+            for (const f of [-1, 1]) parts.push(part(0.5, 0.6, 0.012, 0, 1.8, f * 0.056, relDoor(scale(styleOf(d.a).lamp, 0.35))))
+        }
+        const panelGeo = trackGeo(mergeGeometries(parts))
+        parts.forEach(g => g.dispose())
+        panelGeo.userData.litFrom = solidVerts   // from this vertex on: the windows, which glow by themselves
         const mesh = new THREE.Mesh(panelGeo, mats.door)
         mesh.position.set(d.x, h / 2, d.z)
         mesh.userData.rooms = [d.a, d.b]
@@ -364,21 +381,6 @@ export function* buildMapSteps(scene, mapJson, opts = {}) {
         mesh.userData.doorState = door
         owned.meshes.push(mesh)
         doors.push(door)
-        // Handle on both faces; every second door gets a lit window on both faces.
-        const side = styleOf(d.a)
-        const onZ = d.axis === 'z'
-        for (const f of [-1, 1]) {
-            const fx = onZ ? d.x + f * 0.05 : d.x
-            const fz = onZ ? d.z : d.z + f * 0.05
-            // handle: small box on the face, 1 m up
-            const hx = onZ ? [fx, fx + f * 0.09] : [d.x - 0.12, d.x + 0.12]
-            const hz = onZ ? [d.z + 0.18, d.z + 0.3] : [fz, fz + f * 0.09]
-            em.box('prop|' + key, [Math.min(hx[0], hx[1]), 0.95, Math.min(hz[0], hz[1])], [Math.max(hx[0], hx[1]), 1.05, Math.max(hz[0], hz[1])], pal.metal, { ao: true })
-            if (q.detail && (Math.round(d.x * 3 + d.z) % 2 === 0)) {
-                if (onZ) em.box('lamp|' + key, [Math.min(fx, fx + f * 0.012), 1.5, d.z - 0.25], [Math.max(fx, fx + f * 0.012), 2.1, d.z + 0.25], scale(side.lamp, 0.35))
-                else em.box('lamp|' + key, [d.x - 0.25, 1.5, Math.min(fz, fz + f * 0.012)], [d.x + 0.25, 2.1, Math.max(fz, fz + f * 0.012)], scale(side.lamp, 0.35))
-            }
-        }
         // Door frame jambs, drawn with the room's trim.
         const jt = WALL_T + 0.08
         for (const sgn of [-1, 1]) {
@@ -713,6 +715,7 @@ export function* buildMapSteps(scene, mapJson, opts = {}) {
         const g = d.mesh.geometry, gp = g.attributes.position, gn = g.attributes.normal
         const bake = new Float32Array(gp.count * 3)
         for (let i = 0; i < gp.count; i++) {
+            if (i >= g.userData.litFrom) { bake.fill(1, i * 3, i * 3 + 3); continue }
             bake.set(lightAt([gp.getX(i) + d.position.x, gp.getY(i) + d.position.y, gp.getZ(i) + d.position.z], [gn.getX(i), gn.getY(i), gn.getZ(i)], d.rooms), i * 3)
         }
         g.setAttribute('aBake', new THREE.BufferAttribute(bake, 3))
