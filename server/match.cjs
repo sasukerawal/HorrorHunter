@@ -194,7 +194,8 @@ function shuffle(list, rand) {
 
 // Wall pieces: every room edge, with door openings cut out as gates.
 // gate is null for solid wall, otherwise the door key ('chapel+laundry').
-// glass: the piece is a wall of a glass room (map room.glass); sight passes it, reach does not.
+// glass: the piece is a wall of a glass room (map room.glass: true, or 'x'/'z' for only the walls along that axis);
+// sight passes it, reach does not.
 // A piece shared with an ordinary room is glass when either side is glass.
 function buildWalls(map, openings) {
     const pieces = []
@@ -215,7 +216,7 @@ function buildWalls(map, openings) {
             { horiz: false, line: b.x1, lo: b.z0, hi: b.z1 },
         ]
         for (const e of edges) {
-            const glass = room.glass === true
+            const glass = room.glass === true || room.glass === (e.horiz ? 'x' : 'z')
             const seg = (a0, a1, gate) => (e.horiz ? add(a0, e.line, a1, e.line, gate, glass) : add(e.line, a0, e.line, a1, gate, glass))
             const cuts = openings
                 .filter((o) => o.axis === (e.horiz ? 'x' : 'z') && Math.abs(o.line - e.line) < 1e-6)

@@ -35,7 +35,6 @@ export const THEMES = {
         },
         tex: { floor: 'tile', wall: 'plaster-tile' },
         pal: { wall: H(0x8a9a93), floor: H(0x6f7a74), ceil: H(0x4a5350), trim: H(0xb9c4bd), prop: H(0xa9b4ad), metal: H(0x6b7470), accent: H(0xa3261d), cloth: H(0x3d7f7b), door: H(0x4f6a72) },
-        glassRooms: [],
         rooms: {
             'ambulance-bay': { lamp: H(0xe8f3ff), level: 0.5, tint: [0.9, 1, 1] },
             triage: { lamp: H(0xf2f7ff), level: 0.6, tint: [1, 1, 1] },
@@ -58,7 +57,6 @@ export const THEMES = {
         tex: { floor: 'lab-floor', wall: 'panel' },
         pal: { wall: H(0xc9d8df), floor: H(0x8fa0aa), ceil: H(0xdfe8ec), trim: H(0x6c7c86), prop: H(0xb4c2c9), metal: H(0x58646c), accent: H(0x33d6ff), cloth: H(0x2c5e6a), door: H(0xd7e2e8), heart: [0.72, 0.55, 0.5] },
         lampPower: 0.6,   // pale walls need less light
-        glassRooms: ['heart-chamber'],
         rooms: {
             'specimen-store': { lamp: H(0xe9fbff), level: 0.6, tint: [1, 1, 1] },
             observation: { lamp: H(0xf3fdff), level: 0.8, tint: [1, 1, 1] },
@@ -89,7 +87,6 @@ export const THEMES = {
         tex: { floor: 'moss', wall: 'roots' },
         lampPower: 1.6,   // dark moss needs more
         pal: { wall: H(0x8a6a4c), floor: H(0x5f7a3e), ceil: H(0x3a3a2a), trim: H(0x7a5a3c), prop: H(0x6a5238), metal: H(0x4a4439), accent: H(0x9c2434), cloth: H(0x2c6b52), door: H(0x5a3a24), heart: [0.3, 0.05, 0.07] },
-        glassRooms: [],
         rooms: {
             'quarantine-gate': { lamp: H(0xffe7b0), level: 0.5, tint: [1, 0.95, 0.85] },
             greenhouse: { lamp: H(0xd8ffd0), level: 0.6, tint: [0.9, 1, 0.85] },

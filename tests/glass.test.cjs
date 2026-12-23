@@ -10,15 +10,22 @@ const { Match } = require('../server/match.cjs')
 const MAPS_DIR = path.join(__dirname, '..', 'shared', 'maps')
 const mapFiles = fs.readdirSync(MAPS_DIR).filter((f) => f.endsWith('.json'))
 
-test('the glass rooms in the map files are the glass rooms of the picture (themes.js)', async () => {
-    const { THEMES } = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'world', 'themes.js')).href)
+test('the picture and the server make the same walls glass', async () => {
+    const { computeLayout } = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'world', 'layout.js')).href)
+    let glassMaps = 0
     for (const file of mapFiles) {
         const map = JSON.parse(fs.readFileSync(path.join(MAPS_DIR, file), 'utf8'))
-        const fromMap = map.rooms.filter((r) => r.glass === true).map((r) => r.id).sort()
-        const fromPicture = ((THEMES[map.id] || {}).glassRooms || []).slice().sort()
-        assert.deepEqual(fromMap, fromPicture, `${file}: glass rooms in the map and in themes.js must match`)
+        const by = new Map(map.rooms.map((r) => [r.id, r.glass]))
+        const drawn = computeLayout(map).solids.map((s) => ({ s, glass: s.rooms.some((id) => by.get(id) === true || by.get(id) === s.axis) }))
+        const m = new Match({ map, players: ['p0', 'p1'], hunterId: 'p0', seed: 3 })
+        if (drawn.some((d) => d.glass)) glassMaps++
+        for (const { s, glass } of drawn) {
+            if (s.rooms.length < 2) continue
+            const x = (s.min[0] + s.max[0]) / 2, z = (s.min[2] + s.max[2]) / 2, dx = s.axis === 'z' ? 0.4 : 0, dz = s.axis === 'z' ? 0 : 0.4
+            assert.equal(!m._sightBlocked(x - dx, z - dz, x + dx, z + dz), glass, `${file}: wall between ${s.rooms} at ${x}, ${z}`)
+        }
     }
-    assert.ok(mapFiles.some((f) => JSON.parse(fs.readFileSync(path.join(MAPS_DIR, f), 'utf8')).rooms.some((r) => r.glass)), 'at least one map has glass')
+    assert.ok(glassMaps > 0, 'at least one map has glass')
 })
 
 // The lab's heart chamber: x -9..7, z -6..6. Its north edge (z = -6) is shared with the North Ring; its door at x = -1.
@@ -27,15 +34,15 @@ function lab() {
     return new Match({ map, players: ['p0', 'p1'], hunterId: 'p0', seed: 3 })
 }
 
-test('glass: the heart chamber walls are glass; the outside of the rings is not', () => {
+test('glass: the north and south walls of the heart chamber are glass; its sides and the outside of the rings are not', () => {
     const m = lab()
     const glass = m.prep.walls.filter((w) => w.glass)
     assert.ok(glass.length > 0)
     for (const w of glass) {
         const onHeart = (Math.abs(w.az - -6) < 1e-6 && Math.abs(w.bz - -6) < 1e-6) || (Math.abs(w.az - 6) < 1e-6 && Math.abs(w.bz - 6) < 1e-6)
-            || (Math.abs(w.ax - -9) < 1e-6 && Math.abs(w.bx - -9) < 1e-6) || (Math.abs(w.ax - 7) < 1e-6 && Math.abs(w.bx - 7) < 1e-6)
         assert.ok(onHeart, `glass piece on the heart chamber edge: ${JSON.stringify(w)}`)
     }
+    assert.equal(m._sightBlocked(-11, 3, -7, 3), true, 'the west side is a plain wall')
     // the North Ring's outer wall (z = -12) is solid
     assert.ok(m.prep.walls.some((w) => Math.abs(w.az - -12) < 1e-6 && Math.abs(w.bz - -12) < 1e-6 && !w.glass))
 })

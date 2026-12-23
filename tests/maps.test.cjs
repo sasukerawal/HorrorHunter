@@ -38,7 +38,7 @@ test('each map has three exits, 8 spawns, 3 monitors, 8 lockers, one landmark pe
 test('rooms, doors and exits are as designed, and doors are the only openings', () => {
     const expected = {
         hospital: { rooms: 14, doors: 21, exits: ['ambulance-bay', 'boiler-room', 'chapel'] },
-        lab: { rooms: 13, doors: 23, exits: ['service-lift', 'decontamination', 'observation'] },
+        lab: { rooms: 13, doors: 22, exits: ['service-lift', 'decontamination', 'observation'] },
         overgrown: { rooms: 11, doors: 18, exits: ['quarantine-gate', 'kitchen', 'generator'] },
     }
     for (const name of NAMES) {

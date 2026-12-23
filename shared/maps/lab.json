@@ -8,7 +8,7 @@
     {"id":"north-ring","name":"North Ring","x":-1,"z":-9,"w":32,"d":6},
     {"id":"cardiac-lab","name":"Cardiac Lab","x":-21,"z":-6,"w":8,"d":12},
     {"id":"west-ring","name":"West Ring","x":-13,"z":0,"w":8,"d":12},
-    {"id":"heart-chamber","name":"Heart Chamber","x":-1,"z":0,"w":16,"d":12,"glass":true},
+    {"id":"heart-chamber","name":"Heart Chamber","x":-1,"z":0,"w":16,"d":12,"glass":"x"},
     {"id":"east-ring","name":"East Ring","x":11,"z":0,"w":8,"d":12},
     {"id":"cryo-room","name":"Cryo Room","x":20,"z":-8,"w":10,"d":16},
     {"id":"service-lift","name":"Service Lift","x":-21,"z":6,"w":8,"d":12},
@@ -39,7 +39,6 @@
     {"a":"cardiac-lab","b":"service-lift","x":-21,"z":0,"axis":"x","width":2.4},
     {"a":"service-lift","b":"south-ring","x":-17,"z":9,"axis":"z","width":2.4},
     {"a":"cardiac-lab","b":"west-ring","x":-17,"z":-3,"axis":"z","width":2.4},
-    {"a":"heart-chamber","b":"west-ring","x":-9,"z":0,"axis":"z","width":2.4},
     {"a":"heart-chamber","b":"east-ring","x":7,"z":0,"axis":"z","width":2.4}
   ],
   "exits": ["service-lift","decontamination","observation"],

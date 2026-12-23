@@ -296,11 +296,14 @@ export function* buildMapSteps(scene, mapJson, opts = {}) {
     }
 
     prof('floors and ceilings')
+    // room.glass: true = every wall, 'x' or 'z' = only the walls along that axis (as in server/match.cjs)
+    const glassOf = new Map(mapJson.rooms.map(r => [r.id, r.glass]))
+    const isGlass = (s) => s.rooms.some(id => glassOf.get(id) === true || glassOf.get(id) === s.axis)
     // ── Walls: one box per run piece, lintels over openings ──
     const solidPieces = L.solids
     for (const s of solidPieces) {
         const rk = s.rooms.slice().sort().join('+')
-        const glass = theme.glassRooms.some(g => s.rooms.includes(g))
+        const glass = isGlass(s)
         const tint = s.rooms.reduce((acc, id) => mul(acc, styleOf(id).tint), [1, 1, 1])
         const wallRGB = scale(mul(pal.wall, tint), 0.6 + 0.4 * styleOf(s.rooms[0]).level)
         if (glass) {
@@ -325,7 +328,7 @@ export function* buildMapSteps(scene, mapJson, opts = {}) {
     }
     for (const s of L.lintels) {
         const rk = s.rooms.slice().sort().join('+')
-        const glass = theme.glassRooms.some(g => s.rooms.includes(g))
+        const glass = isGlass(s)
         const tint = s.rooms.reduce((acc, id) => mul(acc, styleOf(id).tint), [1, 1, 1])
         em.box((glass ? 'glass|' : 'wall|') + rk, s.min, s.max, glass ? [0.55, 0.85, 0.95] : scale(mul(pal.wall, tint), 0.7), { ao: true })
         addCollider(s.min, s.max, s.rooms)
