@@ -12,6 +12,7 @@ export class Emitter {
         this.cornerPts = opts.cornerPts || []  // [x, z] pairs that get corner occlusion
         this.uvScale = 2                          // metres per texture tile
         this.segs = opts.segs ?? 10
+        this.detail = opts.detail ?? true
         this.light = null                         // (p, n) -> [r, g, b] baked lamp light, set by buildMap
         this.curMat = ''
         this.curRooms = []
@@ -358,6 +359,22 @@ export class Emitter {
     }
 
     // Build one BufferGeometry per bucket. Returns [{key, geometry, tris}].
+    // A modelled piece (models.data.js), added to a room's bucket like any other shape. at: [x, z] on the floor;
+    // X and Z: where the model's own x and z axes point in the room, as [x, z]. tint multiplies the painted colours.
+    model(key, data, at, X, Z, tint = [1, 1, 1]) {
+        const b = this.bucket(key), m = unpack(data)
+        const vert = (i) => {
+            const a = i * 3, px = m.pos[a], py = m.pos[a + 1], pz = m.pos[a + 2], nx = m.nor[a], ny = m.nor[a + 1], nz = m.nor[a + 2]
+            const p = [at[0] + X[0] * px + Z[0] * pz, py, at[1] + X[1] * px + Z[1] * pz]
+            const n = [X[0] * nx + Z[0] * nz, ny, X[1] * nx + Z[1] * nz]
+            const ax = Math.abs(n[1]) > 0.6 ? 1 : Math.abs(n[0]) > Math.abs(n[2]) ? 0 : 2   // flat texture along the main side
+            const uv = [ax === 0 ? p[2] : p[0], ax === 1 ? p[2] : p[1]].map((v) => v / this.uvScale)
+            this._vert(b, p, n, uv, [m.col[a] * tint[0], m.col[a + 1] * tint[1], m.col[a + 2] * tint[2]], this._ao(p[0], p[1], p[2], true))
+        }
+        const n = this.detail ? m.idx.length : data.core   // low quality leaves the small parts out
+        for (let k = 0; k < n; k++) vert(m.idx[k])
+    }
+
     finish() {
         const out = []
         for (const [key, b] of this.buckets) {
@@ -392,6 +409,18 @@ export class Emitter {
         }
         return out
     }
+}
+
+const unpacked = new Map()
+function unpack(d) {
+    if (unpacked.has(d)) return unpacked.get(d)
+    const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
+    const m = {
+        pos: Float32Array.from(new Int16Array(bytes(d.pos).buffer), (v) => v / 1e4), nor: Float32Array.from(new Int8Array(bytes(d.nor).buffer), (v) => v / 127),
+        col: Float32Array.from(bytes(d.col), (v) => (v / 255) ** 2.2), idx: new Uint16Array(bytes(d.idx).buffer),
+    }
+    unpacked.set(d, m)
+    return m
 }
 
 // Per-vertex wear for props (option grad): darker towards the floor and on side faces; top faces keep full colour.

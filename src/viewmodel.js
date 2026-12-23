@@ -52,7 +52,7 @@ export class Viewmodel {
         camera.add(this.group)
     }
 
-    // ── HUNTER: NET GUN ── (modelled in tools/netgun.sculta, baked by tools/bake-viewmodel.mjs; one draw, plus the glow ring)
+    // ── HUNTER: NET GUN ── (modelled in tools/models/netgun.sculta, baked by tools/bake-models.mjs; one draw, plus the glow ring)
     _buildNetGun() {
         const gunGroup = new THREE.Group()
         const mat = heldMaterial(0.45, 0.35)
@@ -68,7 +68,7 @@ export class Viewmodel {
         this._gunGroup = gunGroup
     }
 
-    // ── HUNTER: FLASHLIGHT (left hand) ── (tools/flashlight.sculta)
+    // ── HUNTER: FLASHLIGHT (left hand) ── (tools/models/flashlight.sculta)
     _buildFlashlight() {
         const flGroup = new THREE.Group()
         const mat = heldMaterial(0.6, 0.3)

@@ -8,6 +8,7 @@ import { floorKind } from '../floors.js'
 import { THEMES, LANDMARKS, DRESS, COVER } from './themes.js'
 import { zonesOf, inZone } from '../../shared/exit-door.js'
 import { PROPS, dressRoom, coverRoom } from './props.js'
+import { lockerBody, lockerFront } from './models.data.js'
 import { GRIME, addGrime } from './grime.js'
 import { createMonitorScreens, monitorFrame, buildMonitorCart } from './monitorScreens.js'
 import { growthSetupSteps, tagRooms, growthPatch, growthDriver } from './growth.js'
@@ -129,7 +130,7 @@ export function* buildMapSteps(scene, mapJson, opts = {}) {
     // One shade bucket for the whole map: tagged with every room, so it is drawn in one call.
     const ALL_ROOM_IDS = L.rooms.map(r => r.id).join('+')
     for (const r of L.rooms) corners.push([r.x0, r.z0], [r.x1, r.z0], [r.x0, r.z1], [r.x1, r.z1])
-    const em = new Emitter({ segs: q.segs, cornerPts: corners })
+    const em = new Emitter({ segs: q.segs, cornerPts: corners, detail: q.detail })
     em.uvScale = UV
 
     // Emitter calls queued by run() while landmarks are described. The room loop runs them in the order they were queued.
@@ -505,6 +506,8 @@ export function* buildMapSteps(scene, mapJson, opts = {}) {
                     if (!zoned(Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs))) em.quad('prop|' + r.id, corners, n, rgb, o)
                 })
             },
+            // A modelled piece (models.data.js): visual only, never a collider. half: its size for the keep-clear zone
+            model(data, x, z, X, Z, half, tint) { run(() => { if (!zoned(x - half[0], x + half[0], z - half[1], z + half[1])) em.model('prop|' + r.id, data, [x, z], X, Z, tint) }) },
             // Soft contact shadow under a prop (one draw call for the whole map)
             shade(centre, w, d, strength) { run(() => { if (!zoned(centre[0] - w / 2, centre[0] + w / 2, centre[2] - d / 2, centre[2] + d / 2)) em.shade(centre, w, d, strength, 10, ALL_ROOM_IDS) }) },
             lamp(ct, sz, rgb) { run(() => em.cbox('lamp|' + r.id, ct, sz, rgb)) },
@@ -526,6 +529,7 @@ export function* buildMapSteps(scene, mapJson, opts = {}) {
                 patch: (x0, x1, z0, z1) => rec(x0, x1, z0, z1),
                 cloth: (top, al, w, h) => { const s = Math.max(w, h); rec(top[0] - s, top[0] + s, top[2] - s, top[2] + s) },
                 spline: (pts, r0, r1) => rec(Math.min(...pts.map(p => p[0])), Math.max(...pts.map(p => p[0])), Math.min(...pts.map(p => p[2])), Math.max(...pts.map(p => p[2])), Math.max(r0, r1)),
+                model: (d, x, z, X, Z, h) => rec(x - h[0], x + h[0], z - h[1], z + h[1]),
                 shade: (ce, w, d) => rec(ce[0] - w / 2, ce[0] + w / 2, ce[2] - d / 2, ce[2] + d / 2),
                 water: (x0, x1, z0, z1) => rec(x0, x1, z0, z1),
                 lamp() {}, glass() {}, glassCyl() {},
@@ -576,28 +580,12 @@ export function* buildMapSteps(scene, mapJson, opts = {}) {
     const lockerFronts = []
     const addLocker = (room, x, z, ry, w = 0.9, dpt = 0.6) => {
         const fx = -Math.sin(ry), fz = -Math.cos(ry), rx = Math.cos(ry), rz = -Math.sin(ry)
-        const A = w / 2, B = dpt / 2, T = 0.03
-        // a box in front-frame units: u across, d out of the front (B is the front face), v up
-        const lbox = (E, key, u0, u1, d0, d1, v0, v1, col, o) => {
-            const pts = [[u0, d0, v0], [u1, d0, v0], [u0, d1, v0], [u1, d1, v0], [u0, d0, v1], [u1, d0, v1], [u0, d1, v1], [u1, d1, v1]]
-                .map(([u, d, v]) => [x + rx * u + fx * d, v, z + rz * u + fz * d])
-            const min = [0, 1, 2].map(k => Math.min(...pts.map(p => p[k]))), max = [0, 1, 2].map(k => Math.max(...pts.map(p => p[k])))
-            E.box(key, min, max, col, o)
-        }
-        const body = 'prop|' + room
-        const bodyOpts = { ao: true }
-        lbox(em, body, -A, A, -B, -B + T, 0, 1.9, pal.metal, bodyOpts)            // back
-        lbox(em, body, -A, -A + T, -B, B, 0, 1.9, pal.metal, bodyOpts)           // one side
-        lbox(em, body, A - T, A, -B, B, 0, 1.9, pal.metal, bodyOpts)             // the other side
-        lbox(em, body, -A, A, -B, B, 1.9 - T, 1.9, pal.metal, bodyOpts)          // top
-        lbox(em, body, -A, A, -B, B, 0, T, pal.metal, bodyOpts)                  // bottom
-        // front plate: panel, door seam, handle, three vent slots, a dent
-        const fe = new Emitter({ segs: 4 })
-        lbox(fe, 'front', -0.8 * A, 0.8 * A, B - 0.02, B + 0.01, 0.1, 1.8, scale(pal.metal, 1.2))
-        lbox(fe, 'front', -0.004, 0.004, B, B + 0.025, 0.08, 1.82, scale(pal.metal, 0.35))
-        lbox(fe, 'front', 0.55 * A, 0.55 * A + 0.05, B, B + 0.03, 0.95, 1.1, scale(pal.metal, 1.6))
-        for (const vy of [1.5, 1.58, 1.66]) lbox(fe, 'front', -0.5 * A, -0.1 * A, B - 0.005, B + 0.002, vy, vy + 0.035, [0.03, 0.03, 0.03])
-        lbox(fe, 'front', -0.45 * A, -0.1 * A, B - 0.008, B + 0.002, 0.45, 0.62, scale(pal.metal, 0.7))
+        const A = w / 2, B = dpt / 2
+        // modelled in tools/models (locker*.sculta) for this size; the model looks along its own -z
+        const X = [rx, rz], Z = [-fx, -fz], tint = scale(pal.metal, 1.5)
+        em.model('prop|' + room, lockerBody, [x, z], X, Z, tint)
+        const fe = new Emitter({ segs: 4, detail: q.detail })
+        fe.model('front', lockerFront, [x, z], X, Z, scale(tint, 1.15))
         const plate = new THREE.Mesh(trackGeo(fe.finish()[0].geometry), mats.prop)
         plate.userData.rooms = [room]
         plate.matrixAutoUpdate = false; plate.updateMatrix()
@@ -692,8 +680,7 @@ export function* buildMapSteps(scene, mapJson, opts = {}) {
         const rect = { x0: room.x0, x1: room.x1, z0: room.z0, z1: room.z1 }
         const fr = monitorFrame(m, rect)
         const id = 'm' + i   // same key as server/match.cjs (key: 'm' + i)
-        buildMonitorCart(fr, (min, max, rgb) => em.box('prop|' + m.room, min, max, rgb, { ao: true }),
-            (min, max) => addCollider(min, max, [m.room]), pal)
+        buildMonitorCart(fr, em, 'prop|' + m.room, (min, max) => addCollider(min, max, [m.room]))
         monitorList.push({ id, frame: fr, room: m.room })
         monitors.push({ id, position: new THREE.Vector3(m.x, 1.0, m.z), roomName: m.room })
     })

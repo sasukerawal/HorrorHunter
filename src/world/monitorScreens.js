@@ -10,6 +10,7 @@
 //   'calmed'   dark screen with one flat green line, glow dimmed
 
 import * as THREE from 'three'
+import { monitor } from './models.data.js'
 
 const SCREEN_W = 0.72, SCREEN_H = 0.46, SCREEN_Y = 1.17, SCREEN_AT = 0.152   // m; the line lies just in front of the bezel
 const SEG = 90               // points on the pulse line
@@ -41,30 +42,11 @@ function P(fr, u, v, w) {
     return [fr.o[0] + fr.r[0] * u + fr.f[0] * w, v, fr.o[1] + fr.r[1] * u + fr.f[1] * w]
 }
 
-// Static cart: drawer block on wheels, poles, screen in a pale case, cable and electrode pad. One collider for the whole cart.
-export function buildMonitorCart(fr, addBox, addCollider) {
-    const pale = [0.62, 0.66, 0.66], grey = [0.36, 0.39, 0.4], dark = [0.02, 0.025, 0.028], red = [0.5, 0.09, 0.07]
-    const span = (u0, u1, v0, v1, w0, w1) => {
-        const a = P(fr, u0, v0, w0), b = P(fr, u1, v1, w1)
-        return { min: a.map((n, i) => Math.min(n, b[i])), max: a.map((n, i) => Math.max(n, b[i])) }
-    }
-    const box = (u0, u1, v0, v1, w0, w1, rgb) => { const s = span(u0, u1, v0, v1, w0, w1); addBox(s.min, s.max, rgb) }
-    for (const u of [-0.24, 0.24]) for (const w of [-0.16, 0.16]) box(u - 0.03, u + 0.03, 0, 0.08, w - 0.03, w + 0.03, dark)
-    box(-0.3, 0.3, 0.08, 0.7, -0.2, 0.2, pale)                                // drawer block
-    for (const v of [0.12, 0.32, 0.52]) {
-        box(-0.27, 0.27, v, v + 0.16, 0.2, 0.212, grey)                       // drawer fronts and handles
-        box(-0.09, 0.09, v + 0.07, v + 0.095, 0.212, 0.235, dark)
-    }
-    box(-0.33, 0.33, 0.7, 0.73, -0.23, 0.23, grey)                            // top plate
-    for (const u of [-0.12, 0.12]) box(u - 0.018, u + 0.018, 0.73, 0.95, -0.02, 0.02, dark)
-    const W = SCREEN_W / 2, H = SCREEN_H / 2
-    box(-W - 0.06, W + 0.06, SCREEN_Y - H - 0.07, SCREEN_Y + H + 0.05, -0.08, 0.13, pale)
-    box(-W - 0.015, W + 0.015, SCREEN_Y - H - 0.015, SCREEN_Y + H + 0.015, 0.13, 0.142, dark)
-    box(W + 0.02, W + 0.045, SCREEN_Y - H - 0.045, SCREEN_Y - H - 0.02, 0.13, 0.145, red)   // alarm button
-    box(-W - 0.085, -W - 0.06, 0.62, SCREEN_Y - 0.1, 0.02, 0.045, dark)       // cable down the side
-    box(-W - 0.12, -W - 0.03, 0.56, 0.63, 0.0, 0.07, [0.8, 0.8, 0.76])        // electrode pad
-    const all = span(-W - 0.06, W + 0.06, 0, SCREEN_Y + H + 0.05, -0.23, 0.23)
-    addCollider(all.min, all.max)
+// Static cart (modelled in tools/models/monitor.sculta), into the room's prop bucket em[key]. One collider for the whole cart.
+export function buildMonitorCart(fr, em, key, addCollider) {
+    em.model(key, monitor, fr.o, fr.r, fr.f)
+    const W = SCREEN_W / 2 + 0.06, a = P(fr, -W, 0, -0.23), b = P(fr, W, SCREEN_Y + SCREEN_H / 2 + 0.05, 0.23)
+    addCollider(a.map((n, i) => Math.min(n, b[i])), a.map((n, i) => Math.max(n, b[i])))
 }
 
 // One additive mesh for all screens. list: [{ id, frame }]

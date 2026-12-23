@@ -2,6 +2,8 @@
 // Each function takes the context c (em, key, pal, solid, detail) and a world position x, z.
 // `along` is 'x' or 'z': the long axis of the prop. Colours come from the map palette.
 
+import { gurney as GURNEY } from './models.data.js'
+
 const sz = (along, len, wid, h) => along === 'z' ? [wid, h, len] : [len, h, wid]
 const off = (along, t) => along === 'z' ? [0, 0, t] : [t, 0, 0]
 
@@ -130,26 +132,11 @@ function wheelchair(c, x, z, along = 'z', turn = 0.61) {
     blk(c, f, -0.1, 0.02, 0.52, 0.1, 0.06, 0.53, BLOOD, { ao: false })            // one smear on the seat
 }
 
+// Modelled in tools/models/gurney.sculta: 1.9 m long, 0.62 m wide, 0.83 m high to the pad (the size of its collider in buildMap.js)
 function gurney(c, x, z, along = 'z') {
     const L = 1.9, W = 0.62, f = frame(x, z, along)
     c.shade?.([x, 0, z], along === 'z' ? W * 1.18 : L * 1.18, along === 'z' ? L * 1.18 : W * 1.18, 0.55)
-    blk(c, f, 0, 0, 0.57, L, W, 0.71, MET)                                        // long, low deck (raised 15 cm)
-    blk(c, f, 0, 0, 0.71, L - 0.1, W - 0.08, 0.81, CLOTH_D)                       // pad
-    blk(c, f, 0.2, 0.02, 0.81, 1.0, W - 0.12, 0.83, SHEET_C)                      // sheet over half of it
-    blk(c, f, 0.1, W / 2 + 0.01, 0.46, 1.1, 0.02, 0.83, SHEET_C)                  // sheet hanging to knee height
-    blk(c, f, 0.62, W / 2 + 0.01, 0.1, 0.08, 0.02, 0.6, STRAP)                    // strap hanging down one side
-    blk(c, f, -0.45, 0, 1.062, 0.05, W - 0.12, 1.08, STRAP)                       // strap across the pad
-    blk(c, f, -0.45, 0, 1.062, 0.05, W - 0.12, 1.08, STRAP)
-    blk(c, f, 0.1, 0, 1.062, 0.05, W - 0.12, 1.08, STRAP)
-    c.cyl(f.P(0, 0, 0.45), 0.05, 0.4, MET)                                       // column
-    for (const u of [-0.65, 0.65]) {                                              // crossed legs on each side
-        c.tube(f.P(u, -W / 2 + 0.06, 0.57), f.P(u + 0.22, W / 2 - 0.06, 0.12), 0.024, MET)
-        c.tube(f.P(u + 0.22, -W / 2 + 0.06, 0.57), f.P(u, W / 2 - 0.06, 0.12), 0.024, MET)
-        wheelRing(c, f, u, W / 2 + 0.02, 0.12, 0.12, RUBBER)                          // big wheel pair, one side
-        wheelRing(c, f, u + 0.22, -W / 2 - 0.02, 0.12, 0.12, RUBBER)
-        blk(c, f, u, 0, 0.12, 0.1, 0.1, 0.14, RUST, { ao: false })
-    }
-    blk(c, f, -0.2, -0.05, 0.928, 0.22, 0.14, 0.932, BLOOD, { ao: false })         // blood on the pad
+    c.model(GURNEY, x, z, f.V, f.U, along === 'z' ? [W / 2, L / 2] : [L / 2, W / 2])
 }
 
 function ivStand(c, x, z) {

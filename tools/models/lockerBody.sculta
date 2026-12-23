@@ -1,0 +1,5 @@
+# Locker, open at the front (+Y): the hidden player looks out through it. Grey tones: the game tints it with the map's metal colour.
+_out = box(0.90, 0.60, 1.90, z0=0)
+body = _out | cut(box(0.84, 0.60, 1.82, at=(0, 0.03, 0.95))) | mat("steel", color=(0.80, 0.80, 0.80))
+ribs = [box(0.012, 0.36, 0.05, at=(s * 0.446, -0.02, z)) for (s, z) in [(-1, 0.45), (-1, 1.45), (1, 0.45), (1, 1.45)]] | mat("rib_x", color=(0.66, 0.66, 0.66))
+shelf = box(0.84, 0.20, 0.018, at=(0, -0.17, 1.74)) | mat("shelf", color=(0.62, 0.62, 0.62))
