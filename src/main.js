@@ -413,6 +413,9 @@ async function finishLoad() {
         }
         // every shader of the match is compiled before the loading screen goes away (see Engine.compileAll)
         await engine.compileAll()
+        // one picture is drawn behind the loading screen: it sends the map to the graphics card, else the first frame of play does
+        engine.updateOcclusion(player.position, engine.findRoomContaining(player.position))
+        engine.render(engine.scene, engine.camera)
         clearLoading()
 
         // Phase / hide hooks → visuals
