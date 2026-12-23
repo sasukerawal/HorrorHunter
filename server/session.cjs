@@ -36,7 +36,7 @@ const DEFAULTS = {
     snapshotEvery: 4,         // a state snapshot every 4 ticks (200 ms) to each player
     autoTick: true,
     maxLobbies: 100,
-    maxLobbiesPerAddress: 20,   // one address cannot fill all the rooms
+    maxLobbiesPerAddress: 40,   // one address cannot fill all the rooms (an abandoned match keeps its room for 20 s)
     maxSocketsPerAddress: 100,  // a school or a phone network shares an address, so this is generous
     maxTickErrors: 20,          // a room whose tick fails this many times in a row (1 s) is closed
     maxPlayers: RULES.players.max,
