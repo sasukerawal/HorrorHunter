@@ -56,6 +56,18 @@ export function createNet({ socket, storage = null, now = () => Date.now() } = {
         for (const fn of listeners.get('*') || []) fn(type, data)
     }
 
+    // The connection as the lobby needs it: 'offline' | 'rejoining' (a saved seat is being asked for) | 'online'.
+    // HOST and JOIN are sent only when 'online', so they never cross a rejoin of the saved seat.
+    let link = 'offline'
+    let rejoinTimer = null
+    const setLink = (state) => {
+        clearTimeout(rejoinTimer)
+        if (state === 'rejoining') { rejoinTimer = setTimeout(() => setLink('online'), 8000); rejoinTimer.unref?.() }   // no answer: do not wait for ever
+        if (state === link) return
+        link = state
+        emitLocal('link', { state })
+    }
+
     // ─── session storage (rejoin) ────────────────────────────────
 
     const saveSession = () => {
@@ -243,7 +255,7 @@ export function createNet({ socket, storage = null, now = () => Date.now() } = {
         matchEnded: (d) => { match.ended = true; match.winner = d.winner; match.reason = d.reason; match.state = 'ended' },
         resumed: () => {},
         // the room has moved on without us (we were dropped): the saved room is no longer ours to rejoin
-        rejoinFailed: () => clearSession(),
+        rejoinFailed: () => { match.lostCode = loadSession()?.code ?? null; clearSession() },
     }
 
     // ─── inbound ────────────────────────────────────────────────
@@ -255,6 +267,7 @@ export function createNet({ socket, storage = null, now = () => Date.now() } = {
         }
         if (handlers[type]) handlers[type](data)
         emitLocal(type, data)
+        if (link === 'rejoining' && (type === 'lobbyJoined' || type === 'rejoinFailed')) setLink('online')
     }
 
     if (socket) {
@@ -266,8 +279,10 @@ export function createNet({ socket, storage = null, now = () => Date.now() } = {
                 stats.rejoins++
                 socket.emit('rejoinLobby', { code: s.code, token: s.token })
             }
+            setLink(s && s.code && s.token ? 'rejoining' : 'online')
         })
         socket.on('disconnect', (reason) => {
+            setLink('offline')
             // the server kicked us: socket.io does not reconnect by itself, so do it here
             if (reason === 'io server disconnect' && loadSession()) setTimeout(() => socket.connect(), 500)
         })
@@ -329,6 +344,7 @@ export function createNet({ socket, storage = null, now = () => Date.now() } = {
         on,
         emitLocal,   // test hook: deliver a local event as the server would
         ...out,
+        link: () => link,
         serverNow,
         matchClock: (t = now()) => (match.startedAt === null ? 0 : serverNow(t) - match.startedAt),
         peerPose,

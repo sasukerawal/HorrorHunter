@@ -1779,6 +1779,97 @@ body.pad-on:not(.touch-ui) .kb-only { display: none; }
 .set-buttons .btn { flex: 1 1 200px; margin-top: 0; font-size: 0.9rem; }
 .set-buttons .btn-credits { color: #bbb; }
 .set-buttons .btn-host { background: #d80033; }   /* white text on it: 5.3 to 1 */
+/* ==================== PRIVACY PANEL (uses the credits box) ==================== */
+#privacy-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(12px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
+  background: rgba(0, 0, 0, 0.88);
+}
+#privacy-panel.hidden { display: none; }
+#privacy-panel p,
+#privacy-panel li { font-size: 0.9rem; line-height: 1.55; color: #ccc; }
+#privacy-panel h3 { margin: 18px 0 6px; font-size: 0.95rem; font-weight: bold; letter-spacing: 1px; color: var(--cyan); }
+#privacy-panel ul { margin: 0 0 8px; padding-left: 20px; }
+#privacy-panel li { margin-bottom: 6px; }
+#privacy-panel .credits-box:focus { outline: none; }
+
+/* ==================== ROOM: SHARE, WHY START IS OFF, MICROPHONE ==================== */
+.code-row #room-code { flex-basis: 100%; }
+.lobby-actions.hosted { display: none; }
+.lobby-container:has(.hosted) .subtitle { margin-bottom: 0; }
+.start-why { margin-top: 8px; font-size: 0.875rem; line-height: 1.4; color: #ccc; }
+#room-code-panel .status-msg { margin-top: 6px; min-height: 0; font-size: 0.875rem; line-height: 1.4; color: #ffdd66; }
+#room-code-panel .status-msg:empty,
+.start-why:empty { display: none; }
+#status-msg { font-size: 0.875rem; color: #bbb; }
+.mic-short { margin-top: 12px; font-size: 0.875rem; line-height: 1.45; color: #bbb; }
+.mic-short.hidden,
+.mic-note .hidden,
+#btn-test-mic.hidden { display: none; }
+.link-btn { min-height: 44px; margin: -12px 0; padding: 0 2px; background: none; border: none; color: var(--cyan); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.link-btn:focus-visible { outline: 2px solid var(--cyan); outline-offset: -8px; }
+#lobby-test-panel { width: 330px; }
+#lobby-test-panel .test-panel-title { font-size: 0.8rem; color: #00d9ae; }
+#lobby-test-panel .btn-test { min-height: 44px; font-size: 0.875rem; }
+#lobby-test-panel #btn-mic { width: 100%; margin-bottom: 8px; }
+#lobby-test-panel #btn-mic[aria-checked="false"] { color: #bbb; border-color: #777; }
+#lobby-test-panel .mic-note p { margin-top: 8px; font-size: 0.875rem; line-height: 1.45; letter-spacing: 0; color: #bbb; }
+#lobby-test-panel .test-label,
+#lobby-test-panel #test-mic-status { font-size: 0.875rem; color: #bbb; }
+
+/* The voice panel goes below the lobby wherever it would touch it */
+@media (max-width: 1240px), (max-height: 640px) {
+  #lobby-test-panel {
+    position: relative;
+    bottom: auto;
+    left: auto;
+    order: 2;
+    flex-shrink: 0;
+    margin: 16px auto 0;
+    width: min(480px, 100%);
+  }
+  .lobby-container { order: 1; }
+}
+@media (pointer: coarse) {
+  .map-select { min-height: 44px; font-size: 1rem; }
+}
+/* Phones on their side: the room in two columns, so START and LEAVE stay on the first screen */
+@media (max-height: 500px) and (min-width: 560px) {
+  .lobby-container:has(.hosted) { max-width: 680px; }
+  .room-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+  .room-col > :first-child { margin-top: 0; }
+  .mic-short { margin-top: 6px; }
+}
+
+/* One line over the game: a link that was not used, or how to talk */
+#game-notice {
+  position: fixed;
+  top: 24%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(560px, 88vw);
+  z-index: 10010;   /* also over the loading screen: a link that was not used is said there */
+  padding: 10px 14px;
+  background: rgba(0, 0, 0, 0.85);
+  border: 1px solid rgba(0, 255, 204, 0.5);
+  color: #eee;
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  pointer-events: none;
+  visibility: hidden;
+}
+#game-notice.on { visibility: visible; }
+@media (max-height: 500px) { #game-notice { max-width: 56vw; } }   /* between the meters and the thumb buttons */
+#voice-status { font-size: 0.8rem; }
+@media (pointer: coarse) { #hud-topright #voice-status { margin-top: 36px; } }   /* below the round help button, not under it */
+body.touch-ui .talk-v { display: none; }
 
 /* ==================== REDUCED MOTION (site-wide) ==================== */
 .reduced-motion .glitch-title,

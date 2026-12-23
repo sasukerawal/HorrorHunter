@@ -69,6 +69,11 @@ export class VoiceChat {
         this._vadOpenUntil   = 0      // Date.now() deadline for the start-open grace
         this._pushToTalk     = true   // hold V to talk
         this._pttHeld        = false
+        this._micOff         = false  // the player's setting: true = never open the microphone
+        this._micDenied      = false  // the last request failed (blocked, or no microphone)
+        this._micEpoch       = 0      // goes up when a request still on its way is no longer wanted
+        this.mayAskMic       = null   // () => boolean: false while the player has not seen what the mic is for
+        this.talkHint        = null   // () => string: how to talk on this device, for the status line
         this._currentRMS     = 0
         this._voiceFear      = 0      // 0..1 — sustained loudness/breathing → fear surrogate
 
@@ -101,6 +106,7 @@ export class VoiceChat {
         document.addEventListener('pointerdown', this._unlockHandler)
         document.addEventListener('keydown', this._unlockHandler)
         document.addEventListener('touchstart', this._unlockHandler)
+        document.addEventListener('touchend', this._unlockHandler)   // iOS counts the end of a touch, not its start
     }
 
     _unlockAudio() {
@@ -261,12 +267,7 @@ export class VoiceChat {
         }
         this.remoteGraphs.clear()
 
-        this.localStream?.getTracks().forEach(t => t.stop())
-        this._meterTrack?.stop()
-        this._meterTrack  = null
-        this.localStream  = null
-        this.analyser     = null
-        this.analyserData = null
+        this._closeMic()
         this._micAttempted = false
         this._breathWindow.length = 0
     }
@@ -494,18 +495,29 @@ export class VoiceChat {
      * replaceTrack needs no new offer: the slots were negotiated at the start as send-and-receive.
      */
     async _openMic() {
+        if (this._micOff) return false
         if (this.localStream || this._micOpening) return !!this.localStream
         this._micOpening = true
+        const epoch = this._micEpoch
+        let stream
         try {
-            this.localStream = await navigator.mediaDevices.getUserMedia({
+            stream = await navigator.mediaDevices.getUserMedia({
                 audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
                 video: false,
             })
         } catch (err) {
             console.warn('[Voice] Microphone unavailable:', err.message)
             this._micOpening = false
+            this._micDenied = true
             return false
         }
+        if (epoch !== this._micEpoch) {   // switched off, or the match ended, while the browser was asking
+            stream.getTracks().forEach(t => t.stop())
+            this._micOpening = false
+            return false
+        }
+        this.localStream = stream
+        this._micDenied = false
         const track = this.localStream.getAudioTracks()[0]
         if (track) track.enabled = !!this._pttHeld   // only while V is held
         this._setupMicAnalyser()
@@ -515,6 +527,32 @@ export class VoiceChat {
         }
         this._micOpening = false
         return true
+    }
+
+    /** Stop every microphone track and take it off every connection. The connections stay, so others are still heard,
+     *  and _openMic can fill the same slots again. */
+    _closeMic() {
+        this._micEpoch++
+        const track = this.localStream?.getAudioTracks()[0]
+        if (track) {
+            this._micSlots ??= new Map()
+            for (const [peerId, pc] of this.peerConnections) {
+                const tx = pc.getTransceivers?.().find(t => t.sender?.track === track)
+                if (!tx) continue
+                this._micSlots.set(peerId, { pc, tx })   // also a slot made by addTrack
+                tx.sender.replaceTrack(null).catch(() => {})
+            }
+        }
+        this.localStream?.getTracks().forEach(t => t.stop())
+        this._meterTrack?.stop()
+        try { this._relayProc?.disconnect() } catch {}
+        this._relayProc   = null
+        this._meterTrack  = null
+        this.localStream  = null
+        this.analyser     = null
+        this.analyserData = null
+        this._voiceFear   = 0
+        this._breathWindow.length = 0
     }
 
     // ── PRIVATE — AUDIO GRAPHS ───────────────────────────────────────────────────
@@ -654,7 +692,9 @@ export class VoiceChat {
         if (!this._statusEl) return
         let text, color
         if (!this.peerRoles.size)                          { text = '';                      color = '#888' }
-        else if (!this.localStream && this._micAttempted)  { text = '🎙 VOICE: NO MIC';      color = '#ff003c' }
+        else if (this._micOff)                             { text = '🎙 VOICE: MIC OFF';     color = '#aaa' }
+        else if (!this.localStream && this._micDenied)     { text = '🎙 VOICE: NO MIC';      color = '#ff5c7c' }   // the browser or the device refused
+        else if (!this.localStream)                        { text = this.talkHint?.() ?? '🎙 HOLD V TO TALK'; color = '#bbb' }   // nothing is wrong: not used yet
         else if (this._webrtcLive.size >= this.peerRoles.size) { text = '🎙 VOICE: P2P';     color = '#00ffcc' }
         else if (this._relaySend)                          { text = '🎙 VOICE: RELAY';       color = '#ff9900' }
         else                                               { text = '🎙 VOICE: CONNECTING…'; color = '#888' }
@@ -873,13 +913,25 @@ export class VoiceChat {
     /** 0..1 — sustained voice intensity. Used as emotion fallback when face cam BPM is unreliable. */
     getVoiceFear() { return this._voiceFear }
     /** True when local mic is currently passing audio to peers. */
-    isTransmitting() { return this._pttHeld || this._vadOpen }
+    isTransmitting() { return !!this.localStream && (this._pttHeld || this._vadOpen) }
+    /** The player's mic setting. Off: getUserMedia is never called, and an open microphone is closed at once. */
+    setMicEnabled(on) {
+        if (this._micOff === !on) return
+        this._micOff = !on
+        this._micDenied = false
+        if (!on) { this._pttHeld = false; this._closeMic() }
+        this._updateStatusIndicator()
+    }
     /** Toggle push-to-talk mode. When enabled, only transmits while pttHeld(true) is set. */
     setPushToTalk(enabled) { this._pushToTalk = !!enabled; if (!enabled) this._pttHeld = false }
     /** Press/release PTT. While held, always transmits regardless of VAD mode. */
     pttHeld(held) {
+        if (this._micOff) held = false
         this._pttHeld = !!held
-        if (held && !this.localStream && this._micAttempted) this._openMic()   // first press: ask for the mic
+        if (held && !this.localStream && this._micAttempted) {   // first press: ask for the mic
+            if (this.mayAskMic && !this.mayAskMic()) { this._pttHeld = false; return }   // the explanation shows now; the next press asks
+            this._openMic()
+        }
         // Immediately enable/disable track — don't wait for the 80-180ms update tick
         if (this._pushToTalk) this._setMicTransmitting(held)
     }

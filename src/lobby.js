@@ -1,16 +1,33 @@
 // src/lobby.js — Lobby UI (host/join, copy code, multi-player, role assignment)
 import { setupInfoOverlay, cycleHeart, syncHeartUi } from './infoOverlay.js'
+import { cleanCode, parseJoinHash, joinLink, codeFromText, joinProblem, startHint, waitText } from './joinLink.js'
+import { getSetting, setSetting, onSetting } from './settings.js'
+
+const MIC_NOTE_KEY = 'hhMicNote'   // localStorage: the mic text has been on screen on this device
+
 export class Lobby {
     constructor(net) {
         this.net = net
         this.onGameStart = null
         this.isHost = false
-        this.joinPending = false
         this._pulseTimer = null
+        // What the player asked for, kept until the server answers: { kind: 'host' } | { kind: 'join', code }.
+        // It is sent only while the connection is up, so nothing is lost while the server wakes up.
+        this._want = null
+        this._sent = false
+        this._inRoom = false
+        this._heldLink = null       // a link to another room, opened while this tab still had a seat
+        this._offlineAt = performance.now()
+        this._dropped = false       // there was a connection before
 
         this._setupNetEvents()
         this._setupUI()
         this._setupRotateHint()
+        this._setupMic()
+        this._setupPrivacy()
+        this._takeLink()
+        window.addEventListener('hashchange', () => this._takeLink())   // the link pasted into a tab that has the game open
+        this._waitTimer = setInterval(() => this._showWait(), 1000)
         setupInfoOverlay({
             getRole: () => { const t = document.getElementById('hud-role')?.textContent || ''; return /HUNTER/i.test(t) ? 'hunter' : /PREY/i.test(t) ? 'prey' : null },
             // nobody keeps running: keys and the touch stick are released when the help opens
@@ -38,22 +55,23 @@ export class Lobby {
 
     _setupUI() {
         document.getElementById('btn-host').addEventListener('click', () => {
-            this.net.createLobby(document.getElementById('map-select')?.value)
-            document.getElementById('status-msg').textContent = 'Creating lobby…'
+            if (this._sent) return
+            this._clearLink()
+            this._ask({ kind: 'host' })
         })
 
-
         document.getElementById('btn-join').addEventListener('click', () => {
-            if (this.joinPending) return
-            const code = document.getElementById('code-input').value.trim().toUpperCase()
-            if (code.length < 2) {
-                document.getElementById('status-msg').textContent = '⚠ Enter a room code first'
-                return
-            }
-            this.joinPending = true
-            document.getElementById('btn-join').disabled = true
-            this.net.joinLobby(code)
-            document.getElementById('status-msg').textContent = `Joining ${code}…`
+            if (this._sent) return
+            const typed = document.getElementById('code-input').value
+            const code = cleanCode(typed)
+            if (!code) return this._setStatus(typed.trim() ? '⚠ A room code has 6 letters and numbers, without I, O, 0 and 1.' : '⚠ Enter a room code first')
+            this._clearLink()
+            this._ask({ kind: 'join', code })
+        })
+        // a whole link pasted into the code field: keep only its code
+        document.getElementById('code-input').addEventListener('paste', (e) => {
+            const code = codeFromText(e.clipboardData?.getData('text') ?? '')
+            if (code) { e.preventDefault(); e.target.value = code }
         })
 
         document.getElementById('code-input').addEventListener('keydown', (e) => {
@@ -66,21 +84,22 @@ export class Lobby {
             copyBtn.addEventListener('click', () => {
                 const code = document.getElementById('room-code').textContent
                 if (!code || code === '----') return
-                navigator.clipboard.writeText(code).then(() => {
-                    copyBtn.textContent = '✅ COPIED!'
-                    setTimeout(() => { copyBtn.textContent = '📋 COPY' }, 1500)
-                }).catch(() => {
-                    const ta = document.createElement('textarea')
-                    ta.value = code
-                    document.body.appendChild(ta)
-                    ta.select()
-                    document.execCommand('copy')
-                    document.body.removeChild(ta)
-                    copyBtn.textContent = '✅ COPIED!'
-                    setTimeout(() => { copyBtn.textContent = '📋 COPY' }, 1500)
-                })
+                this._copy(code, copyBtn, '📋 COPY')
             })
         }
+
+        // Share the link: the phone's own share sheet, else copy it
+        const shareBtn = document.getElementById('btn-share-link')
+        shareBtn?.addEventListener('click', async () => {
+            const code = this.net.match.code
+            if (!this._inRoom || !code) return
+            const url = joinLink(location, code)
+            if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+                try { await navigator.share({ title: 'BIO-HORROR', text: `Join my room ${code}`, url }); return }
+                catch (err) { if (err?.name === 'AbortError') return }   // closed by the player; anything else: copy instead
+            }
+            this._copy(url, shareBtn, '🔗 SHARE LINK')
+        })
 
         // Paste code button — reads clipboard into the code input
         const pasteBtn = document.getElementById('btn-paste-code')
@@ -88,7 +107,8 @@ export class Lobby {
             pasteBtn.addEventListener('click', async () => {
                 try {
                     const text = await navigator.clipboard.readText()
-                    const code = text.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6)
+                    const code = codeFromText(text)
+                    if (!code) this._setStatus('⚠ There is no room code in the copied text.')
                     if (code) {
                         document.getElementById('code-input').value = code
                         pasteBtn.textContent = '✅ PASTED!'
@@ -111,6 +131,7 @@ export class Lobby {
             startBtn.addEventListener('click', () => {
                 const startMsg = document.getElementById('start-msg')
                 if (startMsg) startMsg.textContent = ''
+                this._heldLink = null
                 this.net.startGame()
                 startBtn.textContent = 'STARTING…'
                 startBtn.disabled = true
@@ -149,6 +170,196 @@ export class Lobby {
         })
     }
 
+    /** Copy text; the button says so. When the browser refuses, the text is shown to copy by hand. */
+    async _copy(text, btn, label) {
+        let ok = false
+        try { await navigator.clipboard.writeText(text); ok = true } catch {
+            const ta = document.createElement('textarea')
+            ta.value = text
+            document.body.appendChild(ta)
+            ta.select()
+            try { ok = document.execCommand('copy') } catch { /* not allowed either */ }
+            ta.remove()
+            btn.focus({ preventScroll: true })
+        }
+        if (!ok) return this._say(`Copy this: ${text}`)
+        btn.textContent = '✅ COPIED!'
+        setTimeout(() => { btn.textContent = label }, 1500)
+    }
+
+    // ─── joining: by code, by link, and while the server wakes up ───
+
+    /** Host or join: sent now when connected, else as soon as the connection is there. The last wish counts. */
+    _ask(want) {
+        this._want = want
+        this._sent = false
+        this._pump()
+    }
+
+    _pump() {
+        const w = this._want
+        if (!w || this._sent) return
+        if (this.net.link() !== 'online') return this._showWait()
+        if (this._inRoom) {   // the saved seat came back first: it is never given up without the player
+            this._want = null
+            if (w.kind === 'join') this._holdLink(w.code, true)
+            return
+        }
+        this._sent = true
+        document.getElementById('btn-join').disabled = true
+        this._setStatus(w.kind === 'host' ? 'Opening a room…' : `Joining room ${w.code}…`)
+        if (w.kind === 'host') this.net.createLobby(document.getElementById('map-select')?.value)
+        else this.net.joinLobby(w.code)
+        clearTimeout(this._answerTimer)
+        this._answerTimer = setTimeout(() => {
+            if (this._want !== w || !this._sent) return
+            this._settle()
+            this._setStatus('⚠ The server did not answer. Try again.')
+        }, 12000)
+    }
+
+    /** The server has answered: the wish is done, one way or the other */
+    _settle() {
+        const w = this._want
+        this._want = null
+        this._sent = false
+        this._clearLink()
+        document.getElementById('btn-join').disabled = false
+        return w
+    }
+
+    /** Read #join=CODE from the address. The code stays in the address until it is used, so a reload while waiting still works. */
+    _takeLink() {
+        const link = parseJoinHash(location.hash)
+        if (!link) return
+        if (!link.code) {
+            this._clearLink()
+            return this._say('⚠ This link has no valid room code. Ask for a new link, or type the code.')
+        }
+        if (this._inRoom) return this._holdLink(link.code)
+        document.getElementById('code-input').value = link.code
+        if (this._sent) return
+        this._ask({ kind: 'join', code: link.code })
+    }
+
+    /** A link opened while we have a seat: stay, say so, and keep its code ready for after LEAVE ROOM.
+     *  back: the seat was just taken back after a reload, so this may turn out to be a running match. */
+    _holdLink(code, back = false) {
+        this._clearLink()
+        const mine = this.net.match.code
+        if (code === mine) return
+        document.getElementById('code-input').value = code
+        if (back || this._started) this._heldLink = code
+        if (this._started) return this._noticeHeldLink()
+        this._say(`You are still in room ${mine}. To go to room ${code}: LEAVE ROOM, then JOIN.`)
+    }
+
+    _noticeHeldLink() {
+        if (!this._heldLink) return
+        this._notice(`You are still in your match in room ${this.net.match.code}. The link to room ${this._heldLink} was not used.`, 12000)
+        this._heldLink = null
+    }
+
+    _clearLink() {
+        if (location.hash.startsWith('#join=')) history.replaceState(history.state, '', location.pathname + location.search)
+    }
+
+    /** Once a second while there is no connection: say what is going on instead of nothing */
+    _showWait() {
+        if (this._started || this.net.link() !== 'offline') return
+        const waitedMs = performance.now() - this._offlineAt
+        const text = waitText({ waitedMs, want: this._want?.kind ?? null, code: this._want?.code, dropped: this._dropped })
+        if (!text) return
+        this._waiting = true
+        this._say(text)
+    }
+
+    /** A message where the player is looking: inside the room panel, or under HOST and JOIN */
+    _say(text) {
+        const room = document.getElementById('start-msg')
+        const first = document.getElementById('status-msg')
+        const [on, off] = this._inRoom ? [room, first] : [first, room]
+        if (off && off.textContent) off.textContent = ''
+        if (on && on.textContent !== text) on.textContent = text   // only on change: screen readers read it once
+    }
+
+    /** A short line over the game. It takes no clicks and goes away by itself. */
+    _notice(text, ms = 9000) {
+        let box = document.getElementById('game-notice')
+        if (!box) {
+            box = document.createElement('div')
+            box.id = 'game-notice'
+            box.setAttribute('role', 'status')
+            document.body.appendChild(box)
+        }
+        box.textContent = text
+        box.classList.add('on')
+        clearTimeout(this._noticeTimer)
+        this._noticeTimer = setTimeout(() => box.classList.remove('on'), ms)
+    }
+
+    // ─── microphone: the switch, and the text that comes before the browser asks ───
+
+    _setupMic() {
+        const sw = document.getElementById('btn-mic')
+        const sync = () => {
+            const on = getSetting('mic') !== 'off'
+            if (sw) { sw.textContent = `MICROPHONE: ${on ? 'ON' : 'OFF'}`; sw.setAttribute('aria-checked', String(on)) }
+            document.getElementById('btn-test-mic')?.classList.toggle('hidden', !on)
+            for (const el of document.querySelectorAll('.mic-when-on')) el.classList.toggle('hidden', !on)
+            for (const el of document.querySelectorAll('.mic-when-off')) el.classList.toggle('hidden', on)
+            if (!on) this._endMicTest()
+        }
+        sw?.addEventListener('click', () => setSetting('mic', getSetting('mic') === 'off' ? 'on' : 'off'))
+        onSetting((name) => { if (name === 'mic') sync() })
+        sync()
+
+        this._micSeen = false
+        try { this._micSeen = localStorage.getItem(MIC_NOTE_KEY) === '1' } catch { /* private mode */ }
+        if (this._micSeen || typeof IntersectionObserver === 'undefined') return
+        // Seen = one of the two mic texts was fully on screen for a moment
+        const timers = new Map()
+        const io = new IntersectionObserver((list) => {
+            for (const e of list) {
+                clearTimeout(timers.get(e.target))
+                if (e.intersectionRatio >= 0.95) timers.set(e.target, setTimeout(() => { this._markMicSeen(); io.disconnect() }, 1500))
+            }
+        }, { threshold: [0, 0.95] })
+        for (const el of document.querySelectorAll('.mic-short, .mic-note')) io.observe(el)
+    }
+
+    _markMicSeen() {
+        this._micSeen = true
+        try { localStorage.setItem(MIC_NOTE_KEY, '1') } catch { /* private mode: lasts until the page closes */ }
+    }
+
+    /** May the browser ask for the mic now? The first time without the text seen: show it as one line, and the next press asks. */
+    micExplained() {
+        if (this._micSeen) return true
+        this._markMicSeen()
+        this._notice('Voice chat: press talk again and your browser will ask for the microphone. Others hear you only while you hold it. Voice links can show players in your room your IP address.', 12000)
+        return false
+    }
+
+    /** Privacy panel: like the credits panel, and the lobby behind it cannot be reached while it is open */
+    _setupPrivacy() {
+        const panel = document.getElementById('privacy-panel')
+        const box = panel?.querySelector('.credits-box')
+        if (!box) return
+        const behind = [document.querySelector('.lobby-container'), document.getElementById('lobby-test-panel')]
+        let from = null
+        const show = (on) => {
+            panel.classList.toggle('hidden', !on)
+            for (const el of behind) if (el) el.inert = on
+            if (on) { box.scrollTop = 0; box.focus({ preventScroll: true }) } else from?.focus({ preventScroll: true })
+        }
+        for (const b of document.querySelectorAll('.open-privacy')) b.addEventListener('click', () => { from = b; show(true) })
+        document.getElementById('btn-privacy-close')?.addEventListener('click', () => show(false))
+        panel.addEventListener('click', (e) => { if (e.target === panel) show(false) })
+        document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.classList.contains('hidden')) show(false) })
+        this._closePrivacy = () => { if (!panel.classList.contains('hidden')) show(false) }
+    }
+
     _setupTestPanel() {
         this._testMicStream = null
         this._testMicCtx    = null
@@ -163,21 +374,17 @@ export class Lobby {
         const fill  = document.getElementById('test-mic-fill')
         const micSt = document.getElementById('test-mic-status')
 
-        if (this._testMicActive) {
-            this._testMicActive = false
-            this._testMicStream?.getTracks().forEach(t => t.stop())
-            this._testMicStream = null
-            try { this._testMicCtx?.close() } catch {}
-            this._testMicCtx = null
-            if (wrap) wrap.classList.add('hidden')
-            if (btn)  { btn.textContent = '🎙 MIC'; btn.classList.remove('active') }
-            return
-        }
+        if (this._testMicActive) return this._endMicTest()
+        if (this._testMicAsking || getSetting('mic') === 'off') return
 
         if (btn) btn.textContent = '⏳ WAIT…'
+        this._testMicAsking = true
+        const test = this._testMicId = (this._testMicId ?? 0) + 1
 
         try {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+            this._testMicAsking = false
+            if (test !== this._testMicId) return stream.getTracks().forEach(t => t.stop())   // switched off, or the match began, while the browser asked
             this._testMicStream = stream
             const ctx      = new (window.AudioContext || window.webkitAudioContext)()
             this._testMicCtx = ctx
@@ -189,7 +396,7 @@ export class Lobby {
 
             if (wrap)  wrap.classList.remove('hidden')
             if (micSt) { micSt.textContent = 'MIC ACTIVE'; micSt.style.color = '#00ffcc' }
-            if (btn)   { btn.textContent = '🎙 STOP'; btn.classList.add('active') }
+            if (btn)   { btn.textContent = '🎙 STOP TEST'; btn.classList.add('active') }
 
             this._testMicActive = true
             const tick = () => {
@@ -201,13 +408,24 @@ export class Lobby {
             }
             tick()
         } catch (e) {
-            if (micSt) { micSt.textContent = 'MIC BLOCKED'; micSt.style.color = '#ff003c' }
+            this._testMicAsking = false
+            if (test !== this._testMicId) return
+            if (micSt) { micSt.textContent = 'No microphone, or the browser blocked it. You can play without one.'; micSt.style.color = '#ffb35c' }
             if (wrap)  wrap.classList.remove('hidden')
-            if (btn)   { btn.textContent = '🎙 MIC'; btn.classList.remove('active') }
+            if (btn)   { btn.textContent = '🎙 TEST MIC'; btn.classList.remove('active') }
         }
     }
 
+    /** Stop the test and put its button back */
+    _endMicTest() {
+        this._stopTestStreams()
+        document.getElementById('test-mic-bar-wrap')?.classList.add('hidden')
+        const btn = document.getElementById('btn-test-mic')
+        if (btn) { btn.textContent = '🎙 TEST MIC'; btn.classList.remove('active') }
+    }
+
     _stopTestStreams() {
+        this._testMicId = (this._testMicId ?? 0) + 1   // a request still on its way is not wanted any more
         this._testMicActive = false
         if (this._testMicStream) {
             this._testMicStream.getTracks().forEach(t => t.stop())
@@ -219,37 +437,54 @@ export class Lobby {
 
     _setupNetEvents() {
         const net = this.net
+        net.on('link', ({ state }) => {
+            if (state === 'offline') {
+                this._offlineAt = performance.now()
+                this._dropped = true
+                this._sent = false          // an answer that was on its way is lost: ask again
+                document.getElementById('btn-join').disabled = false
+                return
+            }
+            if (this._waiting && !this._want) this._say(this._inRoom ? '' : 'Choose to Host or Join a game')
+            this._waiting = false
+            this._pump()
+        })
+
         net.on('lobbyCreated', (d) => {
+            this._settle()
             this.isHost = true
-            this.joinPending = false
-            this._setHostedView(true)
-            this._showRoom(d.code)
-            this._setStatus('👻 Waiting for players to join…')
+            this._enterRoom(d.code)
             this._pulseCode()
         })
 
         net.on('lobbyJoined', (d) => {
-            this.joinPending = false
-            document.getElementById('btn-join').disabled = false
-            this._setHostedView(true)
-            this._showRoom(d.code)
-            this._setStatus('⏳ Waiting for host to start…')
+            if (net.link() === 'online') this._settle()   // else: our saved seat is back; a link that is waiting is looked at next (_pump)
+            this._enterRoom(d.code)
         })
 
-        net.on('lobbyUpdate', () => this._renderLobby())
+        net.on('lobbyUpdate', (d) => {
+            if (d.state !== 'ingame') this._heldLink = null
+            this._renderLobby()
+        })
 
         net.on('lobbyError', ({ message }) => {
-            this.joinPending = false
-            document.getElementById('btn-join').disabled = false
+            if (net.link() === 'rejoining') return   // rejoinFailed says it
+            if (!this._inRoom) {
+                const w = this._settle()
+                return this._setStatus(`⚠ ${joinProblem(message, w?.code)}`)
+            }
             const startBtn = document.getElementById('btn-start-game')
-            if (startBtn) { startBtn.textContent = '🎮 START GAME'; startBtn.disabled = false }
-            const startMsg = document.getElementById('start-msg')
-            if (startMsg) startMsg.textContent = `⚠ ${message}`
+            if (startBtn) startBtn.textContent = '🎮 START GAME'
             this._renderLobby()
-            this._setStatus(`⚠ ${message}`)
+            this._say(`⚠ ${message}`)
         })
 
-        net.on('rejoinFailed', ({ message }) => { this._resetLobby(); this._setStatus(message) })
+        net.on('rejoinFailed', ({ message }) => {
+            this._resetLobby()
+            const input = document.getElementById('code-input')
+            if (!this._want && net.match.lostCode) input.value = net.match.lostCode   // one press on JOIN to try that room again
+            this._setStatus(message)
+        })
 
         net.on('matchStarted', () => clearInterval(this._pulseTimer))
 
@@ -264,6 +499,13 @@ export class Lobby {
 
     _setStatus(text) {
         document.getElementById('status-msg').textContent = text
+    }
+
+    _enterRoom(code) {
+        this._inRoom = true
+        this._say('')
+        this._setHostedView(true)
+        this._showRoom(code)
     }
 
     _showRoom(code) {
@@ -303,14 +545,21 @@ export class Lobby {
             startBtn.classList.toggle('hidden', !this.isHost)
             startBtn.disabled = n < 2
         }
+        const why = document.getElementById('start-why')
+        const hint = m.state === 'ingame' ? 'The match is running. Taking you back in…'
+            : startHint({ isHost: this.isHost, all: n, here: m.roster.filter((p) => p.connected).length })
+        if (why && why.textContent !== hint) why.textContent = hint
     }
 
     // Back to the first screen: after leaving a room
     _resetLobby() {
         this.isHost = false
-        this.joinPending = false
+        this._inRoom = false
+        this._sent = false
+        this._heldLink = null
         clearInterval(this._pulseTimer)
         document.getElementById('btn-join').disabled = false
+        document.getElementById('start-msg').textContent = ''
         this._setHostedView(false)
         document.getElementById('room-code-panel').style.display = 'none'
         document.getElementById('btn-start-game').classList.add('hidden')
@@ -324,6 +573,8 @@ export class Lobby {
 
     _startGame(role) {
         this._started = true
+        this._closePrivacy?.()
+        this._noticeHeldLink()
         const m = this.net.match
         const peers = m.roster
             .filter((p) => p.id !== m.pid)
