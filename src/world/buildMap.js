@@ -507,7 +507,14 @@ export function* buildMapSteps(scene, mapJson, opts = {}) {
                 })
             },
             // A modelled piece (models.data.js): visual only, never a collider. half: its size for the keep-clear zone
-            model(data, x, z, X, Z, half, tint) { run(() => { if (!zoned(x - half[0], x + half[0], z - half[1], z + half[1])) em.model('prop|' + r.id, data, [x, z], X, Z, tint) }) },
+            model(data, x, z, X, Z, half, tint, size) { run(() => { if (!zoned(x - half[0], x + half[0], z - half[1], z + half[1])) em.model('prop|' + r.id, data, [x, z], X, Z, tint, size) }) },
+            // Collider only, for a model that players bump into
+            solid(ct, sz) {
+                run(() => {
+                    if (zoned(ct[0] - sz[0] / 2, ct[0] + sz[0] / 2, ct[2] - sz[2] / 2, ct[2] + sz[2] / 2) || nearOpening(ct)) return
+                    propColliders.push(addCollider([ct[0] - sz[0] / 2, ct[1] - sz[1] / 2, ct[2] - sz[2] / 2], [ct[0] + sz[0] / 2, ct[1] + sz[1] / 2, ct[2] + sz[2] / 2], [r.id], 'prop'))
+                })
+            },
             // Soft contact shadow under a prop (one draw call for the whole map)
             shade(centre, w, d, strength) { run(() => { if (!zoned(centre[0] - w / 2, centre[0] + w / 2, centre[2] - d / 2, centre[2] + d / 2)) em.shade(centre, w, d, strength, 10, ALL_ROOM_IDS) }) },
             lamp(ct, sz, rgb) { run(() => em.cbox('lamp|' + r.id, ct, sz, rgb)) },
@@ -529,6 +536,7 @@ export function* buildMapSteps(scene, mapJson, opts = {}) {
                 patch: (x0, x1, z0, z1) => rec(x0, x1, z0, z1),
                 cloth: (top, al, w, h) => { const s = Math.max(w, h); rec(top[0] - s, top[0] + s, top[2] - s, top[2] + s) },
                 spline: (pts, r0, r1) => rec(Math.min(...pts.map(p => p[0])), Math.max(...pts.map(p => p[0])), Math.min(...pts.map(p => p[2])), Math.max(...pts.map(p => p[2])), Math.max(r0, r1)),
+                solid: (ct, sz) => rec(ct[0] - sz[0] / 2, ct[0] + sz[0] / 2, ct[2] - sz[2] / 2, ct[2] + sz[2] / 2),
                 model: (d, x, z, X, Z, h) => rec(x - h[0], x + h[0], z - h[1], z + h[1]),
                 shade: (ce, w, d) => rec(ce[0] - w / 2, ce[0] + w / 2, ce[2] - d / 2, ce[2] + d / 2),
                 water: (x0, x1, z0, z1) => rec(x0, x1, z0, z1),

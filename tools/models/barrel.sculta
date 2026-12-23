@@ -1,0 +1,5 @@
+# Steel drum with two hoops, a bung and a dent. 0.36 m radius (its collider), 1 m high.
+_shell = revolve([(0, 0), (0.340, 0), (0.340, 0.32), (0.358, 0.345), (0.340, 0.37), (0.340, 0.64), (0.358, 0.665), (0.340, 0.69), (0.340, 1.0), (0.318, 1.0), (0.318, 0.965), (0, 0.965)], segs=10)
+drum = _shell | mat("drum", color=(0.80, 0.80, 0.80))
+bung = cyl(0.035, 0.02, segs=6, at=(0.17, 0.08, 0.972)) | mat("bung_x", color=(0.45, 0.45, 0.45))
+label = box(0.20, 0.012, 0.16, at=(0, -0.338, 0.50)) | mat("label_x", color=(0.85, 0.72, 0.30))

@@ -1,0 +1,10 @@
+# Drip stand, leaning a little, half-full bag, tube trailing on the floor.
+legs = [box(0.60, 0.022, 0.022, at=(0, 0, 0.055)) | rot(0, 0, a) for a in [0, 60, 120]] | mat("steel", color=(0.50, 0.51, 0.52))
+wheels = [cyl(0.026, 0.02, segs=6, axis="x", at=(0.29 * cos(a), 0.29 * sin(a), 0.026)) for a in [0, 1.047, 2.094, 3.142, 4.189, 5.236]] | mat("wheel_x", color=(0.17, 0.17, 0.17))
+pole = cyl(0.016, 1.96, segs=6, z0=0.05) | rot(0, 4, 0) | mat("pole", color=(0.60, 0.60, 0.58))
+hook = box(0.36, 0.014, 0.014, at=(0.135, 0, 1.985)) | mat("pole", color=(0.60, 0.60, 0.58))
+bag = box(0.13, 0.04, 0.22, at=(0.28, 0, 1.84)) | bevel(all, 0.015) | mat("bag", color=(0.74, 0.72, 0.58))
+fluid = box(0.134, 0.044, 0.09, at=(0.28, 0, 1.78)) | mat("fluid", color=(0.45, 0.10, 0.08))
+pump = box(0.13, 0.10, 0.17, at=(0.085, -0.05, 1.20)) | mat("pump", color=(0.70, 0.71, 0.66))
+face = box(0.09, 0.006, 0.05, at=(0.085, -0.102, 1.24)) | mat("face_x", color=(0.12, 0.14, 0.13))
+line = tube([(0.28, 0, 1.73), (0.25, 0.05, 1.20), (0.30, 0.10, 0.50), (0.38, 0.22, 0.03), (0.52, 0.30, 0.02)], r=0.005) | mat("line", color=(0.62, 0.60, 0.50))

@@ -1,0 +1,8 @@
+# Dead-looking plant in a cracked square pot, 0.5 m wide.
+pot = box(0.46, 0.46, 0.36, at=(0, 0, 0.18)) | mat("pot", color=(0.52, 0.42, 0.34))
+rim = box(0.50, 0.50, 0.06, at=(0, 0, 0.37)) | mat("rim", color=(0.58, 0.47, 0.38))
+soil = box(0.42, 0.42, 0.01, at=(0, 0, 0.402)) | mat("soil", color=(0.20, 0.17, 0.13))
+stem = box(0.03, 0.03, 0.40, at=(0, 0, 0.58)) | rot(0, 5, 0) | mat("stem", color=(0.36, 0.30, 0.20))
+_leaf = sheet([[(-w, y, z), (w, y, z)] for (w, y, z) in [(0.012, 0.0, 0.0), (0.075, 0.16, 0.20), (0.060, 0.33, 0.20), (0.012, 0.46, 0.03)]], t=0.008)
+leavesA = [_leaf | rot(0, 0, a) | move(0, 0, z) for (a, z) in [(10, 0.44), (130, 0.50), (250, 0.46)]] | mat("leafA", color=(0.36, 0.48, 0.26))
+leavesB = [_leaf | scale(0.8, 0.75, 1.35) | rot(0, 0, a) | move(0.02, 0, z) for (a, z) in [(70, 0.60), (190, 0.56), (310, 0.64)]] | mat("leafB", color=(0.45, 0.50, 0.24))

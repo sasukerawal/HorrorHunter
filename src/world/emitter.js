@@ -350,21 +350,19 @@ export class Emitter {
             const C = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]
             const V = C.map(([u, v]) => ({ p: at(u, v), n: nrm(u, v), c: col(u, v) }))
             for (const [a, b, c] of [[0, 1, 2], [0, 2, 3]]) {
-                // front face
+                // one face is enough: the material is drawn from both sides
                 for (const k of [a, b, c]) this._vert(bk, V[k].p, V[k].n, [0, 0], V[k].c, this._ao(V[k].p[0], V[k].p[1], V[k].p[2], o.ao))
-                // back face: reversed winding, flipped normal
-                for (const k of [c, b, a]) this._vert(bk, V[k].p, V[k].n.map(q => -q), [0, 0], V[k].c, this._ao(V[k].p[0], V[k].p[1], V[k].p[2], o.ao))
             }
         }
     }
 
     // Build one BufferGeometry per bucket. Returns [{key, geometry, tris}].
     // A modelled piece (models.data.js), added to a room's bucket like any other shape. at: [x, z] on the floor;
-    // X and Z: where the model's own x and z axes point in the room, as [x, z]. tint multiplies the painted colours.
-    model(key, data, at, X, Z, tint = [1, 1, 1]) {
+    // X and Z: where the model's own x and z axes point in the room, as [x, z]. tint multiplies the painted colours, size scales the model.
+    model(key, data, at, X, Z, tint = [1, 1, 1], size = 1) {
         const b = this.bucket(key), m = unpack(data)
         const vert = (i) => {
-            const a = i * 3, px = m.pos[a], py = m.pos[a + 1], pz = m.pos[a + 2], nx = m.nor[a], ny = m.nor[a + 1], nz = m.nor[a + 2]
+            const a = i * 3, px = m.pos[a] * size, py = m.pos[a + 1] * size, pz = m.pos[a + 2] * size, nx = m.nor[a], ny = m.nor[a + 1], nz = m.nor[a + 2]
             const p = [at[0] + X[0] * px + Z[0] * pz, py, at[1] + X[1] * px + Z[1] * pz]
             const n = [X[0] * nx + Z[0] * nz, ny, X[1] * nx + Z[1] * nz]
             const ax = Math.abs(n[1]) > 0.6 ? 1 : Math.abs(n[0]) > Math.abs(n[2]) ? 0 : 2   // flat texture along the main side

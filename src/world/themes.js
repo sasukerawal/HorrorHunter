@@ -369,7 +369,7 @@ export const LANDMARKS = {
     },
     overgrown: {
         'root-tunnel': (c, p) => {
-            c.dress('wheelchair', c.x0 + 2.0, c.z0 + 2.5, 'z')   // at the west end, clear of the doors
+            c.dress('wheelchair', c.x0 + 1.85, c.z0 + 2.6, 'z')   // at the west end, clear of the doors
             const R = [0.34, 0.24, 0.13]
             let seed = 17
             const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) - 0.5

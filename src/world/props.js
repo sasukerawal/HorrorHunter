@@ -2,7 +2,7 @@
 // Each function takes the context c (em, key, pal, solid, detail) and a world position x, z.
 // `along` is 'x' or 'z': the long axis of the prop. Colours come from the map palette.
 
-import { gurney as GURNEY } from './models.data.js'
+import * as M from './models.data.js'   // made with tools/models/*.sculta
 
 const sz = (along, len, wid, h) => along === 'z' ? [wid, h, len] : [len, h, wid]
 const off = (along, t) => along === 'z' ? [0, 0, t] : [t, 0, 0]
@@ -11,20 +11,22 @@ const off = (along, t) => along === 'z' ? [0, 0, t] : [t, 0, 0]
 // then wear. Wear is per-vertex (c.box / c.quad with grad) and soft contact shadows (c.shade). Nothing is clean.
 const MET = [0.15, 0.155, 0.16]        // cold grey metal, lifted so it stands off the floor
 const MET_EDGE = [0.35, 0.33, 0.3]     // bright worn edges on the outline
-const MATT = [0.5, 0.44, 0.2]          // mattress, yellow stains
-const SHEET_C = [0.66, 0.62, 0.48]     // used linen, yellowish
-const STRAP = [0.16, 0.18, 0.17]
 const RUST = [0.42, 0.18, 0.07]
 const DIRT = [0.1, 0.09, 0.07]
-const BLOOD = [0.26, 0.02, 0.02]
 const RUBBER = [0.05, 0.05, 0.05]
-const CLOTH_D = [0.1, 0.2, 0.19]       // dark teal vinyl
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const avg = (pts) => [0, 1, 2].map((i) => pts.reduce((s, p) => s + p[i], 0) / pts.length)
 const unit = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l] }
+
+const neg = (a) => [-a[0], -a[1]]
+const tone = (rgb, k) => rgb.map((v) => Math.min(1, v * k))
+// Places a model in the frame f with its front (or head, the model's own +Y) towards -u, or towards +u with turned.
+function put(c, data, f, half, along, turned = false, tint, size) {
+    c.model(data, f.x, f.z, turned ? neg(f.V) : f.V, turned ? neg(f.U) : f.U, along === 'z' ? half : [half[1], half[0]], tint, size)
+}
 
 // Local frame of a prop: u runs along it, v across it, y up. turn rotates the whole prop around y (radians).
 function frame(x, z, along = 'z', turn = 0) {
@@ -64,95 +66,27 @@ function panel(c, A, B, h, t, rgb, o = { grad: true }) {
     hex(c, [...bot, ...top], rgb, o)
 }
 
-// A thin bar from A to B: 12 triangles, cheaper than a tube (40). Across is the bar width vector, thick its depth.
-function bar(c, A, B, across, thick, rgb, o = { grad: true }) {
-    const d = sub(B, A), nrm = unit(cross(d, across))
-    const t = [nrm[0] * thick, nrm[1] * thick, nrm[2] * thick]
-    const pt = (a, s, r) => [A[0] + d[0] * a + across[0] * s + t[0] * r, A[1] + d[1] * a + across[1] * s + t[1] * r, A[2] + d[2] * a + across[2] * s + t[2] * r]
-    const ring = (s) => [pt(0, s, -1), pt(1, s, -1), pt(1, s, 1), pt(0, s, 1)]
-    hex(c, [...ring(-1), ...ring(1)], rgb, o)
-}
-
-// Ring wheel in the plane of the prop length and height: a true ring of ten bars, with four spokes.
-function wheelRing(c, f, u, v, yc, r, rgb) {
-    const N = 10, across = [f.V[0] * 0.035, 0, f.V[1] * 0.035]
-    const pt = (a) => f.P(u + r * Math.cos(a), v, yc + r * Math.sin(a))
-    for (let i = 0; i < N; i++) bar(c, pt(i / N * Math.PI * 2), pt((i + 1) / N * Math.PI * 2), across, 0.022, rgb)
-    const hub = f.P(u, v, yc)
-    for (let i = 0; i < 4; i++) bar(c, hub, pt(i / 4 * Math.PI * 2 + 0.3), across, 0.008, MET_EDGE)
-}
-
 function bed(c, x, z, along = 'z') {
-    const L = 2.0, W = 0.9, f = frame(x, z, along)
+    const L = 2.0, W = 0.9
     c.shade?.([x, 0, z], along === 'z' ? W * 1.18 : L * 1.18, along === 'z' ? L * 1.18 : W * 1.18, 0.55)
-    blk(c, f, 0, 0, 0.2, L - 0.1, W - 0.12, 0.38, MET)                              // deck frame, worn edge below
-    blk(c, f, 0, W / 2 - 0.05, 0.36, L - 0.14, 0.03, 0.4, MET_EDGE)
-    blk(c, f, -0.62, 0, 0.36, 0.72, W - 0.2, [0.92, 0.7, 0.66, 0.94], MATT)         // raised back, tilted
-    blk(c, f, 0.1, 0, 0.36, L - 0.9, W - 0.1, 0.48, MATT)                           // lower seat
-    blk(c, f, 0.2, 0.02, 0.48, 1.15, W - 0.22, 0.53, SHEET_C)                        // sheet over the body
-    for (const [u0, y0] of [[-0.25, 0.2], [0.15, 0.31], [0.45, 0.17], [0.75, 0.27]]) // uneven hanging edge
-        blk(c, f, u0, W / 2 - 0.1, y0, 0.3, 0.05, 0.5, SHEET_C)
-    blk(c, f, -0.72, 0.12, 0.5, 0.42, 0.5, 0.64, [0.72, 0.68, 0.55])                 // pillow, pushed to one side
-    // head end: open bars instead of a solid panel (12 triangles per bar)
-    for (const v of [-0.3, -0.1, 0.1, 0.3]) bar(c, f.P(-(L / 2 - 0.05), v, 0.36), f.P(-(L / 2 - 0.05), v, 1.2), [f.U[0] * 0.03, 0, f.U[1] * 0.03], 0.03, MET)
-    for (const y of [0.7, 1.05]) bar(c, f.P(-(L / 2 - 0.05), -W / 2 + 0.1, y), f.P(-(L / 2 - 0.05), W / 2 - 0.1, y), [f.U[0] * 0.03, 0, f.U[1] * 0.03], 0.03, MET_EDGE)
-    blk(c, f, 0.2, -0.1, 0.53, 0.3, 0.2, 0.555, BLOOD, { ao: false })                   // stain on the sheet
-    for (const [u, v, y] of [[-0.92, -W / 2, 0.8], [0.9, W / 2, 0.52]]) c.tube(f.P(u, v, y), f.P(u, v, 0.36), 0.02, MET) // posts
-    // rails: one up, one down, bars between
-    c.tube(f.P(-0.9, -W / 2 + 0.02, 0.92), f.P(0.9, -W / 2 + 0.02, 0.92), 0.022, MET_EDGE)
-    for (const k of [-0.6, 0.1, 0.8]) c.tube(f.P(k, -W / 2 + 0.02, 0.92), f.P(k, -W / 2 + 0.02, 0.62), 0.012, MET)
-    c.tube(f.P(-0.6, W / 2 - 0.02, 0.5), f.P(0.7, W / 2 - 0.02, 0.5), 0.022, MET)    // one side rail down
-    // legs: one shorter, castors
-    for (const [a, b, lo] of [[-1, -1, 0.02], [-1, 1, 0.02], [1, -1, 0.06], [1, 1, 0.02]]) {
-        const u = a * (L / 2 - 0.14), v = b * (W / 2 - 0.08)
-        blk(c, f, u, v, lo, 0.06, 0.06, 0.34, MET)
-        c.cyl(f.P(u, v, lo / 2), 0.05, 0.04, RUBBER)
-        blk(c, f, u, v, 0.26, 0.09, 0.09, 0.28, RUST, { ao: false })                   // rust at the joint
-    }
-    blk(c, f, 0.6, 0.02, 0.005, 0.12, 0.2, 0.01, BLOOD, { ao: false })              // drip on the floor
+    put(c, M.bed, frame(x, z, along), [W / 2, L / 2], along, true)
 }
 
 function wheelchair(c, x, z, along = 'z', turn = 0.61) {
-    const f = frame(x, z, along, turn), cl = CLOTH_D
     c.shade?.([x, 0, z], 0.9, 0.9, 0.55)
-    blk(c, f, 0, 0, 0.42, 0.46, 0.42, 0.5, cl)                                    // seat, sagging at one side
-    blk(c, f, -0.22, 0, 0.5, 0.05, 0.42, [0.94, 0.9, 0.86, 0.96], cl)               // back
-    for (const v of [-0.25, 0.25]) {
-        c.tube(f.P(0.22, v, 0.42), f.P(-0.22, v, 0.42), 0.018, MET)                  // seat frame
-        c.tube(f.P(-0.2, v, 0.44), f.P(-0.24, v, 0.96), 0.016, MET)                  // back post
-        blk(c, f, -0.02, v, 0.7, 0.34, 0.04, 0.73, MET_EDGE)                        // armrest
-        c.tube(f.P(-0.36, v, 0.98), f.P(-0.42, v, 0.48), 0.014, MET)                 // push handle
-        wheelRing(c, f, 0, v * 1.12, 0.31, 0.31, RUBBER)                              // big wheel, a ring with spokes
-        c.cyl(f.P(0.24, v, 0.06), 0.045, 0.05, RUBBER)                               // front caster
-        c.tube(f.P(0.26, v, 0.16), f.P(0.26, v, 0.44), 0.014, MET)                   // front fork
-    }
-    blk(c, f, 0.34, 0.2, 0.16, 0.16, 0.36, 0.18, MET)                             // one footrest; the other is gone
-    blk(c, f, -0.1, 0.25, 0.04, 0.12, 0.08, 0.12, RUST, { ao: false })
-    blk(c, f, 0.12, -0.2, 0.01, 0.22, 0.2, 0.012, DIRT, { ao: false })
-    blk(c, f, -0.1, 0.02, 0.52, 0.1, 0.06, 0.53, BLOOD, { ao: false })            // one smear on the seat
+    put(c, M.wheelchair, frame(x, z, along, turn), [0.5, 0.5], along, true)
 }
 
 // Modelled in tools/models/gurney.sculta: 1.9 m long, 0.62 m wide, 0.83 m high to the pad (the size of its collider in buildMap.js)
 function gurney(c, x, z, along = 'z') {
     const L = 1.9, W = 0.62, f = frame(x, z, along)
     c.shade?.([x, 0, z], along === 'z' ? W * 1.18 : L * 1.18, along === 'z' ? L * 1.18 : W * 1.18, 0.55)
-    c.model(GURNEY, x, z, f.V, f.U, along === 'z' ? [W / 2, L / 2] : [L / 2, W / 2])
+    c.model(M.gurney, x, z, f.V, f.U, along === 'z' ? [W / 2, L / 2] : [L / 2, W / 2])
 }
 
 function ivStand(c, x, z) {
-    const p = { metal: MET, edge: MET_EDGE }
     c.shade?.([x, 0, z], 0.7, 0.7, 0.55)
-    const f = { P: (u, v, y) => [x + u, y, z + v] }
-    for (let i = 0; i < 3; i++) {                                                  // three legs, one bent
-        const a = i / 3 * Math.PI * 2 + 0.2, r = i === 1 ? 0.36 : 0.3
-        c.tube([x, 0.02, z], [x + Math.cos(a) * r, 0.02, z + Math.sin(a) * r], 0.015, MET)
-        c.cyl([x + Math.cos(a) * r, 0.03, z + Math.sin(a) * r], 0.03, 0.03, RUBBER)
-    }
-    c.tube([x, 0, z], [x + 0.18, 2.0, z + 0.1], 0.018, p.metal)                   // pole, leaning
-    c.tube([x + 0.18, 2.0, z + 0.1], [x + 0.5, 1.97, z + 0.1], 0.012, p.metal)     // hook arm
-    panel(c, [x + 0.48, 1.6, z + 0.06], [x + 0.56, 1.6, z + 0.1], 0.24, 0.025, [0.6, 0.55, 0.3], { grad: true })   // flat bag, half full
-    blk(c, f, 0.1, 0.02, 0.005, 0.12, 0.12, 0.012, RUST, { ao: false })
-    c.spline([[x + 0.5, 1.6, z + 0.08], [x + 0.46, 1.1, z + 0.2], [x + 0.42, 0.7, z + 0.1], [x + 0.36, 0.08, z + 0.35]], 0.007, 0.006, [0.7, 0.68, 0.56], { segs: 5, steps: 14 })
+    c.model(M.ivStand, x, z, [1, 0], [0, 1], [0.52, 0.52])
 }
 
 // Tall medicine cabinet, 1.8 m, same footprint as before. Its body is ONE box (the only collider; only its height
@@ -266,40 +200,24 @@ function table(c, x, z, along = 'x', w = 1.6, d = 0.8, h = 0.9) {
     }
 }
 
-function rack(c, x, z, along = 'z', shelves = 3) {
-    const p = c.pal, L = 1.6, D = 0.45, H = 2.2
-    c.box([x, H / 2, z], sz(along, L, D, H), p.prop)
-    for (let i = 0; i < shelves; i++) {
-        const y = 0.35 + i * (H - 0.4) / shelves
-        c.box([x, y, z], sz(along, L - 0.05, D - 0.05, 0.03), p.metal)
-        if (c.detail) for (let j = 0; j < 4; j++) {
-            const t = -L / 2 + 0.25 + j * 0.37
-            const [jx, jz] = along === 'z' ? [x + (j % 2 ? 0.08 : -0.08), z + t] : [x + t, z + (j % 2 ? 0.08 : -0.08)]
-            c.cyl([jx, y + 0.12, jz], 0.05, 0.22, p.cloth)
-        }
-    }
+function rack(c, x, z, along = 'z') {
+    const f = frame(x, z, along)
+    c.solid([x, 1.1, z], sz(along, 1.6, 0.45, 2.2))
+    put(c, M.rack, f, [0.225, 0.8], along)
 }
 
 // Bin: the same barrel cylinder (same collider), with a dark rim and a dented, rust-streaked lid edge.
 function barrel(c, x, z) {
-    c.cyl([x, 0.5, z], 0.36, 1.0, c.pal.prop)
-    c.cyl([x, 1.0, z], 0.39, 0.05, [0.07, 0.07, 0.075])                          // dark rim
-    c.cyl([x + 0.1, 0.62, z - 0.2], 0.1, 0.05, DIRT)                              // a dent of dirt on the side
+    c.solid([x, 0.5, z], [0.72, 1.0, 0.72])
+    const a = x * 7 + z * 3   // every drum stands turned a little differently
+    c.model(M.barrel, x, z, [Math.cos(a), Math.sin(a)], [-Math.sin(a), Math.cos(a)], [0.36, 0.36], tone(c.pal.prop, 1.5))
 }
 
 // Darker than the room paint so it reads as a worn crate, not a white block.
 // Crate: the same box (same collider). Slats are quads on each side, so it reads as planks, not a block.
 function crate(c, x, z, s = 0.6) {
-    const p = c.pal.prop, rgb = [p[0] * 0.5, p[1] * 0.45, p[2] * 0.4], h = s / 2 + 0.004
-    c.box([x, s / 2, z], [s, s, s], rgb)
-    const slat = [0.36, 0.25, 0.14]
-    for (const y0 of [0.08, 0.36]) {
-        const y1 = y0 + s * 0.2
-        for (const k of [-1, 1]) {
-            c.quad([[x - s / 2, y0, z + k * h], [x + s / 2, y0, z + k * h], [x + s / 2, y1, z + k * h], [x - s / 2, y1, z + k * h]], [0, 0, k], slat, { grad: true })
-            c.quad([[x + k * h, y0, z - s / 2], [x + k * h, y0, z + s / 2], [x + k * h, y1, z + s / 2], [x + k * h, y1, z - s / 2]], [k, 0, 0], slat, { grad: true })
-        }
-    }
+    c.solid([x, s / 2, z], [s, s, s])
+    c.model(M.crate, x, z, [1, 0], [0, 1], [s / 2, s / 2], undefined, s)
 }
 
 function cableRun(c, a, b) { c.tube([a[0], 0.02, a[1]], [b[0], 0.02, b[1]], 0.018, [0.07, 0.07, 0.075]) }
@@ -313,14 +231,8 @@ function debris(c, x, z, seed = 1) {
 
 // Planter: the same pot box (same collider), then real leaves: thin tapered bars leaning out from the soil, in two greens.
 function plant(c, x, z) {
-    c.box([x, 0.2, z], [0.5, 0.4, 0.5], [0.22, 0.18, 0.13])   // dark soil-stained pot, same box
-    const soil = [x, 0.42, z]
-    for (let i = 0; i < 9; i++) {
-        const a = i / 9 * Math.PI * 2 + (i % 3) * 0.2, r = 0.22 + (i % 4) * 0.05, h = 0.45 + (i % 3) * 0.22
-        const tip = [x + Math.cos(a) * r, h, z + Math.sin(a) * r]
-        const across = [-Math.sin(a) * 0.09, 0, Math.cos(a) * 0.09]
-        bar(c, soil, tip, across, 0.012, i % 2 ? [0.14, 0.34, 0.12] : [0.2, 0.42, 0.16], { grad: true })
-    }
+    c.solid([x, 0.2, z], [0.5, 0.4, 0.5])
+    c.model(M.plant, x, z, [1, 0], [0, 1], [0.45, 0.46])
 }
 
 // Laundry cart: a tall frame on castors with a sagging cloth bag, all tubes and quads (no collider).
@@ -346,10 +258,7 @@ function overturnedChair(c, x, z, turn = 0.5) {
 function chairs(c, x, z, along = 'x', n = 3) {
     for (let i = 0; i < n; i++) {
         const t = (i - (n - 1) / 2) * 0.6
-        const [cx, cz] = along === 'x' ? [x + t, z] : [x, z + t]
-        c.box([cx, 0.45, cz], [0.5, 0.08, 0.5], c.pal.prop)
-        c.box([cx, 0.85, cz - 0.23], [0.5, 0.75, 0.06], c.pal.prop)
-        c.tube([cx - 0.2, 0, cz + 0.2], [cx - 0.2, 0.42, cz + 0.2], 0.02, c.pal.metal)
+        c.model(M.chair, along === 'x' ? x + t : x, along === 'x' ? z : z + t, [1, 0], [0, 1], [0.25, 0.3], tone(c.pal.prop, 1.6))
     }
 }
 
@@ -451,12 +360,9 @@ function curtainRail(c, x, z, along = 'x') {
 }
 
 // Gurney lying on its side, against the floor.
-function overturnedGurney(c, x, z, along = 'x') {
-    const p = c.pal, L = 1.9
-    const [sx, , sz_] = sz(along, L, 0.08, 0.8)
-    c.box([x, 0.4, z], [sx, 0.8, sz_], p.metal)
-    c.box([x + (along === 'x' ? 0 : 0.05), 0.4, z + (along === 'z' ? 0 : 0.05)], sz(along, L - 0.2, 0.02, 0.7), p.cloth)
-    for (const t of [-0.8, 0.8]) c.cyl(along === 'x' ? [x + t, 0.85, z] : [x, 0.85, z + t], 0.06, 0.05, p.prop)
+// back: the side of the wall (-1 or 1, from coverRoom); the wheels point away from it
+function overturnedGurney(c, x, z, along = 'x', back = -1) {
+    put(c, M.tippedGurney, frame(x, z, along), [0.52, 0.95], along, along === 'z' ? back > 0 : back < 0)
 }
 
 // Cover for big rooms: pieces along the walls first, then islands in the middle.

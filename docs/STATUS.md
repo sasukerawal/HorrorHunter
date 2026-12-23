@@ -13,7 +13,7 @@
 - Hunter sees properly only in the flashlight cone; the rest is dim
 - Decoy, hold breath, blackout, steady heart, first aid
 - Settings, reduced motion, share link, microphone switch, privacy panel
-- New net gun, flashlight, heart monitor, lockers and gurney (Sculta)
+- New net gun, flashlight and 13 props (Sculta): heart monitor, locker body and front, gurney, tipped gurney, bed, wheelchair, drip stand, rack, chair, crate, barrel, plant
 - **Loud and quiet floors** and **better-timed scares** (user's choice, 2026-12-22)
 
 ## Last test results (2026-12-22, Phase 6 together)

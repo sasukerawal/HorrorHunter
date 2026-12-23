@@ -153,3 +153,4 @@ Phone items are tested in a simulated phone (Chrome), not on a real one.
 - [x] Play again leads everyone back to the room
 - [ ] Voice between different home networks
 - [x] Net gun, flashlight, heart monitor, lockers and gurney modelled with Sculta, no extra draw calls
+- [x] Nine more props with Sculta: colliders and draw calls unchanged, busiest view not heavier than about 1.5%

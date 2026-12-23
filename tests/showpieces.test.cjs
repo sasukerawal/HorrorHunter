@@ -45,6 +45,7 @@ function record(room, fn, openings = []) {
         tube: (a, b, rad) => ring([a, b], rad, 'tube'),
         spline: (pts, r0, r1) => ring(pts, Math.max(r0, r1), 'spline'),
         cloth: (top, along, w, h) => { const s = Math.max(w, h); box(top[0] - s, top[0] + s, top[2] - s, top[2] + s, 'cloth', top[1] - s, top[1] + s) },
+        solid: (ct, sz) => box(ct[0] - sz[0] / 2, ct[0] + sz[0] / 2, ct[2] - sz[2] / 2, ct[2] + sz[2] / 2, 'solid', ct[1] - sz[1] / 2, ct[1] + sz[1] / 2),
         model: (d, x, z, X, Z, h) => box(x - h[0], x + h[0], z - h[1], z + h[1], 'model'),
         shade: (ce, w, d) => box(ce[0] - w / 2, ce[0] + w / 2, ce[2] - d / 2, ce[2] + d / 2, 'shade'),
         patch: (x0, x1, z0, z1) => box(x0, x1, z0, z1, 'patch'),

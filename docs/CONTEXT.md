@@ -234,3 +234,5 @@ Mechanics ([full guide](../wip/research-mechanics.md)):
 - **Caught or escaped prey:** the server sends no more positions of them. A chased prey that hides is reported to the hunter only as out of sight.
 - **Security headers** are in `vercel.json`. The Vercel build stops if `VITE_BACKEND_URL` is not the server named there. A voice relay (TURN) is optional: `TURN_URLS` and `TURN_SECRET` on the server only.
 - **An open prey microphone** also sends panic and breathing warnings to a hunter within 22 m, even when V is not held. The game says so before asking; the switch turns it off.
+- **More models, same day:** barrel, crate, chair, tipped gurney, shelf rack, bed, wheelchair, drip stand and plant. A model has no collider of its own: `c.solid()` in props.js adds one, and those sizes stay as they were. Curtains are drawn with one face instead of two (the material shows both sides), which pays for most of the new models.
+- **Checking weight:** compare total triangles, the busiest view and draw calls with the version before, on all three maps, in both qualities.
