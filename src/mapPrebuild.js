@@ -10,7 +10,9 @@ let assetsPromise = null
 export function preloadAssets() {
     if (!assetsPromise) {
         const am = new AssetManager()
-        assetsPromise = am.loadAll().then(async () => {
+        // the four prop models stand only in the old map (?oldmap=1): the maps of today do not place them, so do not download them
+        const old = new URLSearchParams(window.location.search).get('oldmap') === '1'
+        assetsPromise = (old ? am.loadAll() : Promise.resolve()).then(async () => {
             await yieldTurn()
             prewarmEngineTextures()   // canvases for the exit signs: drawn here, not at START
             return am

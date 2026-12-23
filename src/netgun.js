@@ -26,7 +26,6 @@ export class NetGun {
         // Fixed spread — aim is never degraded by fear or heart rate
         this.baseBloom  = 0          // no random spread: the net goes where the crosshair points
         this.peerFear   = 0          // tracked for HUD display only
-        this.peerIsPhasing = false   // when prey is phasing, raycast cannot tag them
 
         this._setupInput()
         this._createMuzzleFlash()
@@ -74,7 +73,6 @@ export class NetGun {
     setPreyMeshes(meshes) { this.preyMeshes = meshes; this.preyMesh = meshes[0] ?? null }
     setAccuracy(accuracy) { this.accuracy = accuracy }
     setPeerFear(f)         { this.peerFear = Math.max(0, Math.min(1, f)) }
-    setPeerPhasing(p)      { this.peerIsPhasing = !!p }
     /** Fixed bloom — crosshair and spread stay constant regardless of fear/BPM */
     getBloom()             { return this.baseBloom }
     /** Called from mobile tap-to-shoot and gamepad trigger */
@@ -111,7 +109,7 @@ export class NetGun {
         let hitId = null
         let nearId = null, nearDot = -2      // no hit: the prey closest to the aim still tells which picture we saw
         for (const pm of this.preyMeshes) {
-            if (!pm || !pm.visible || this.peerIsPhasing) continue
+            if (!pm || !pm.visible || pm.userData.phasing) continue   // each prey has its own phase
             const box = this._preyHitBox(pm)
             if (!box) continue
             const c = box.getCenter(new THREE.Vector3())

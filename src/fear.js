@@ -70,6 +70,12 @@ export class FearSystem {
         return p < 0 ? p + 1 : p
     }
 
+    /** The number of the current beat, counted on from the last heart message (they come only every 2 s). Null before it. */
+    currentBeatNo() {
+        if (this.beatNo === null || this.beatAt === null || !this.beatMs || this._offset === null) return this.beatNo
+        return this.beatNo + Math.max(0, Math.floor((this._localMs + this._offset - this.beatAt) / this.beatMs))
+    }
+
     /** Server ms of the next beat (beatAt + beatMs), or null. */
     nextBeatAt() {
         return this.beatAt === null || !this.beatMs ? null : this.beatAt + this.beatMs

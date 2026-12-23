@@ -21,7 +21,11 @@ export class PeerBodies {
         this._warm = ['prey', 'hunter'].map((role) => {
             const g = role === 'hunter' ? buildHunterBody() : buildPreyBody()
             g.visible = false
+            g.position.y = STAND_Y
             this.scene.add(g)
+            // the prey is drawn with the dissolve patch (bodyFor): without it here, another shader is compiled and the
+            // right one only when the first prey comes into view, a stop of 0.2 s on a slow phone
+            if (role === 'prey') effectsHook.setPrey(g)
             return g
         })
     }
@@ -68,6 +72,7 @@ export class PeerBodies {
     place(b, pose) {
         const hidden = !pose || (b.role === 'hunter' && pose.lit === false)
         b.group.visible = !hidden
+        b.group.userData.phasing = !!pose?.phasing   // the net gun passes through this prey only
         if (hidden) return
         // real speed in m/s, smoothed: the walk cycle must match the ground
         const now = performance.now(), dt = Math.min(0.25, (now - (b.lastT ?? now)) / 1000)

@@ -1496,6 +1496,7 @@ body.touch-ui #controls-intro * {
     top: max(8px, env(safe-area-inset-top, 0px));
     right: max(8px, env(safe-area-inset-right, 0px));
     max-width: 40%;
+    margin-right: 56px;   /* clear of the round info button */
     font-size: 0.6rem;
     text-align: right;
     line-height: 1.35;
@@ -1517,11 +1518,12 @@ body.touch-ui #controls-intro * {
   #hud-bpm { font-size: 0.6rem; }
   #fear-graph { width: 110px; height: 33px; }
 
-  /* Ability meters: under the timer, left side (clear of the joystick) */
+  /* Ability meters: in a row beside the timer box, under the fear graph (the minimap is in that box) */
   #ability-panel {
-    top: calc(max(8px, env(safe-area-inset-top, 0px)) + 96px);
+    top: calc(max(8px, env(safe-area-inset-top, 0px)) + 52px);
     bottom: auto;
-    left: max(8px, env(safe-area-inset-left, 0px));
+    left: calc(max(8px, env(safe-area-inset-left, 0px)) + 130px);
+    flex-direction: row;
     gap: 6px;
   }
   #flashlight-status { font-size: 0.6rem; padding: 4px 8px; }
@@ -1548,6 +1550,15 @@ body.touch-ui #controls-intro * {
   }
   .joy-base { width: 96px; height: 96px; }
   .joy-knob { width: 42px; height: 42px; }
+}
+
+/* Upright: no room beside the timer box, so the ability meters go below it */
+@media (pointer: coarse) and (orientation: portrait) {
+  #ability-panel {
+    top: calc(max(8px, env(safe-area-inset-top, 0px)) + 198px);
+    left: max(8px, env(safe-area-inset-left, 0px));
+    flex-direction: column;
+  }
 }
 
 /* Keyboard wording on PC, touch wording when body.touch-ui is set */

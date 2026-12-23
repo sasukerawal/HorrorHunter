@@ -442,6 +442,9 @@ async function finishLoad() {
         }
         // every shader of the match is compiled before the loading screen goes away (see Engine.compileAll)
         await engine.compileAll()
+        // one picture is drawn behind the loading screen: it sends the map to the graphics card, else the first frame of play does
+        engine.updateOcclusion(player.position, engine.findRoomContaining(player.position))
+        engine.render(engine.scene, engine.camera)
         clearLoading()
 
         // Phase / hide hooks → visuals
@@ -518,13 +521,15 @@ function restoreYou(you) {
 // Other players: one body each, from net (server positions, smoothed)
 // a player who left stays in the roster as 'left'; no body is built for them
 const otherIds = () => [...net.match.players.values()].filter((p) => p.id !== net.match.pid && p.status !== 'left').map((p) => p.id)
+const isOut = (id) => ['dead', 'escaped'].includes(net.match.players.get(id)?.status)
 const roleOfPeer = (id) => net.match.players.get(id)?.role ?? (id === net.match.hunterId ? 'hunter' : 'prey')
 function updatePeersFromNet() {
     if (!player || !peerBodies) return
     let shown = null
     const before = peerBodies.bodies.size
     for (const id of otherIds()) {
-        const pose = net.peerPose(id)
+        // caught or escaped: no body stays standing in the map (the server still sends its last place)
+        const pose = isOut(id) ? null : net.peerPose(id)
         const b = peerBodies.bodyFor(id, roleOfPeer(id))
         if (b) peerBodies.place(b, pose)
         if (!pose) { peerPositions.delete(id); continue }
@@ -540,7 +545,6 @@ function updatePeersFromNet() {
         player.peerIsPhasing = !!shown.pose.phasing
         player.peerIsHiding = false
     }
-    if (netGun) netGun.setPeerPhasing(!!(shown && shown.pose.phasing))
 }
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 
@@ -723,7 +727,7 @@ function checkHunterCatch() {
     if (role !== 'hunter' || !player || matchOver || net.match.you?.stunned) return
     engine.camera.getWorldDirection(_catchFacing)
     for (const id of otherIds()) {
-        const pose = net.peerPose(id)
+        const pose = isOut(id) ? null : net.peerPose(id)
         if (!pose || pose.phasing) continue
         _catchToPrey.set(pose.x - player.position.x, 0, pose.z - player.position.z)
         const dist = _catchToPrey.length()

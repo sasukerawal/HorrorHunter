@@ -15,6 +15,7 @@ const AudioSystem = new Function(src + '\nreturn AudioSystem')()
 function run({ localSpeed, peerDist, peerSpeed }) {
     const a = new AudioSystem()
     a.enabled = true
+    a.ctx = { currentTime: 0 }   // the clock that update() reads
     let local = 0, peer = 0
     a.playFootstep = () => { local++ }
     a.playPeerFootstep = () => { peer++ }
