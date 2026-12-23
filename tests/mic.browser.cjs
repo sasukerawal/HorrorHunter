@@ -69,6 +69,7 @@ const TRACE_SOCKET = () => {
 }
 // installed on each page before the game loads: counts mic requests and SDP offers
 const COUNT = () => {
+    try { localStorage.setItem('hhMicNote', '1') } catch { /* about:blank */ }   // the mic text was seen: else the first press only shows it
     window.__mic = 0; window.__offers = 0
     const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
     navigator.mediaDevices.getUserMedia = (c) => { if (c && c.audio) window.__mic++; return gum(c) }
