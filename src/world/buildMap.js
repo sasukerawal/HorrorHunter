@@ -611,7 +611,8 @@ export function* buildMapSteps(scene, mapJson, opts = {}) {
             key: room + '#' + lockers.filter(o => o.roomName === room).length,
             front: plate,
             viewX: x + fx * (B - 0.12), viewZ: z + fz * (B - 0.12),   // the hidden eye: 12 cm inside the front
-            setFrontVisible(v) { plate.visible = v },
+            // gone: the room culling runs again when the view turns in the locker, and must not bring the plate back
+            setFrontVisible(v) { plate.userData.gone = !v; plate.visible = v },
         })
         spawnPts.push([x, z])
     }
