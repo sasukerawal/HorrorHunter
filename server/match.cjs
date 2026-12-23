@@ -779,7 +779,8 @@ class Match {
         const c = this.chase
         if (!c) return
         this.chase = null
-        events.push(ev(to(this.hunterId), 'chaseEnd', { with: c.preyId, reason }))
+        // the hunter is not told that the prey went into hiding ('gone'): for it, the prey is just out of sight
+        events.push(ev(to(this.hunterId), 'chaseEnd', { with: c.preyId, reason: reason === 'gone' && this._alive(this.players.get(c.preyId) ?? { left: true }) ? 'lostSight' : reason }))
         events.push(ev(to(c.preyId), 'chaseEnd', { with: this.hunterId, reason }))
     }
 

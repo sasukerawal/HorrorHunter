@@ -319,10 +319,12 @@ export class Lobby {
         if (this._micSeen || typeof IntersectionObserver === 'undefined') return
         // Seen = one of the two mic texts was fully on screen for a moment
         const timers = new Map()
+        // the loading screen may cover the text: the observer does not notice that
+        const onTop = (el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }
         const io = new IntersectionObserver((list) => {
             for (const e of list) {
                 clearTimeout(timers.get(e.target))
-                if (e.intersectionRatio >= 0.95) timers.set(e.target, setTimeout(() => { this._markMicSeen(); io.disconnect() }, 1500))
+                if (e.intersectionRatio >= 0.95) timers.set(e.target, setTimeout(() => { if (onTop(e.target)) { this._markMicSeen(); io.disconnect() } }, 1500))
             }
         }, { threshold: [0, 0.95] })
         for (const el of document.querySelectorAll('.mic-short, .mic-note')) io.observe(el)

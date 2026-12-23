@@ -1576,3 +1576,15 @@ test('an epoch from the future is no exemption: a double-speed step is still cor
     const ev = m.move('p1', { x: -20 + 8, z: -13, ry: 0, ep: 1e6 }, T0 + 100)   // 8 m in 0.1 s: above both banks
     assert.equal(typed(ev, 'correction').length, 1, 'corrected despite the future epoch')
 })
+
+test('a chased prey that hides: the hunter only hears that it is out of sight', () => {
+    const { m, map } = duel('hospital', 3)
+    teleport(m, map, 'p0', -20, -13)
+    pl(m, 'p0').ry = -Math.PI / 2
+    teleport(m, map, 'p1', -14, -13)
+    m.tick(T0 + 1000)
+    pl(m, 'p1').hidden = 'x#0'
+    const ev = typed(m.tick(T0 + 1100), 'chaseEnd')
+    assert.equal(ev.find((e) => e.to.id === 'p0').reason, 'lostSight')
+    assert.equal(ev.find((e) => e.to.id === 'p1').reason, 'gone')
+})

@@ -239,6 +239,11 @@ function attachSession(io, options = {}) {
                 const key = tag + '>' + b.id
                 const st = lobby.vis.get(key) || { shown: false, lastRel: -Infinity, sentAt: -Infinity, sent: null }
                 lobby.vis.set(key, st)
+                // caught or escaped: the others hear that it is out, and get no more positions of it
+                if (!m._alive(b)) {
+                    if (st.shown) { out(sid).l.push(slotOf(lobby, b.id)); st.shown = false; st.sent = null }
+                    continue
+                }
                 if (b.hidden) {
                     if (a.role === 'prey') {
                         if (!st.shown || st.sent !== b.hidden) { out(sid).h.push([slotOf(lobby, b.id), b.hidden]); st.sent = b.hidden }
@@ -640,7 +645,11 @@ function attachSession(io, options = {}) {
             for (const p of lobby.players) if (!here.includes(p)) detach(lobby, p)
             lobby.players = here
             const seed = opt.seed !== null ? opt.seed : crypto.randomInt(1, 2 ** 31 - 1)
-            lobby.match = new Match({ map: opt.maps[lobby.mapName], players: lobby.players.map((p) => p.pid), seed })
+            // the first hunter of a room is drawn by lot; after that the role goes round
+            const order = lobby.players.map((p) => p.pid)
+            lobby.lastHunter = lobby.match?.hunterId ?? lobby.lastHunter ?? null
+            const next = lobby.lastHunter ? Match.nextHunter(order, lobby.lastHunter, () => crypto.randomInt(0, 1000) / 1000) : null
+            lobby.match = new Match({ map: opt.maps[lobby.mapName], players: order, seed, ...(next ? { hunterId: next } : {}) })
             if (opt.onMatch) opt.onMatch(lobby.match)   // test-only hook: server/index.cjs passes no onMatch, so nothing is exposed
             lobby.state = 'ingame'
             lobby.ticks = 0

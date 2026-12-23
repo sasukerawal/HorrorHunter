@@ -223,3 +223,14 @@ Mechanics ([full guide](../wip/research-mechanics.md)):
 - **Play again:** after a match a player counts only when back in the room. START never includes someone still on the results screen. Such a player keeps the place for 3 minutes; a closed page for 20 s.
 - **Shader programs** must be compiled for the buffer the match draws into and with all lights present (`Engine.compileAll`). Compiling for the screen does not cover the effects buffer.
 - **Movement test:** compare each frame with the delay it was drawn with. The old test used the last delay for all frames and reported up to 1.3 m of error that was not there.
+
+## Phase 6, 2026-12-22
+
+- **Models made with Sculta** (idea from a video the user sent): `tools/models/*.sculta` are our own models, `tools/bake-models.mjs` turns them into `src/viewmodel.data.js` and `src/world/models.data.js`. Sculta (npm `sculta-3d`, GPL-3.0) is only the modelling tool; nothing of it is in the game. Build steps are at the top of the bake script.
+- **Props stay light:** `Emitter.model()` puts a model into the room's existing `prop` bucket, so it costs no draw call. Parts painted with a name ending in `_x` are left out on low quality. Aim for 1000 triangles or less per prop. The collider is separate and must keep its size, because the server knows it.
+- **Settings** (`src/settings.js`) are the only place for player choices; reduced motion follows the device unless the player chooses.
+- **Share link:** `#join=CODE`. A waiting room keeps a dropped player's seat for 2 minutes, and its maker gets the host role back.
+- **Hunter role:** drawn by lot in the first match of a room, then it goes round (`Match.nextHunter`).
+- **Caught or escaped prey:** the server sends no more positions of them. A chased prey that hides is reported to the hunter only as out of sight.
+- **Security headers** are in `vercel.json`. The Vercel build stops if `VITE_BACKEND_URL` is not the server named there. A voice relay (TURN) is optional: `TURN_URLS` and `TURN_SECRET` on the server only.
+- **An open prey microphone** also sends panic and breathing warnings to a hunter within 22 m, even when V is not held. The game says so before asking; the switch turns it off.

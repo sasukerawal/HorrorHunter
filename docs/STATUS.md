@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-12-22
 
-**Current phase:** the new game (Phases 1 to 5) is together in the project, on `main` since 2026-12-22 (the old game is commit `2be80c9`). Phase 6 (polish and going live) is next. All helper agents are stopped.
+**Current phase:** Phase 6 (polish and release). Settings, share link, privacy texts, security headers, eight fixes from the multiplayer checks and the new models are in. Left: a real phone, real people, voice between two homes.
 
 ## What is in
 - Three new maps: Hospital, Lab, Overgrown, with new lighting and effects
@@ -12,34 +12,37 @@
 - Minimap, help on the I key, watching after being caught, play again in the same room
 - Hunter sees properly only in the flashlight cone; the rest is dim
 - Decoy, hold breath, blackout, steady heart, first aid
+- Settings, reduced motion, share link, microphone switch, privacy panel
+- New net gun, flashlight, heart monitor, lockers and gurney (Sculta)
 - **Loud and quiet floors** and **better-timed scares** (user's choice, 2026-12-22)
 
-## Last test results (2026-12-22, after the five fixes)
+## Last test results (2026-12-22, Phase 6 together)
 | Check | Result |
 |---|---|
-| Automatic tests (rules, maps, server, sound, voice, movement) | All pass |
-| Security checks | 12 of 12 |
-| Aimed shots, two real browsers, 0 to 100 ms each way, also uneven | All shots shown as a hit counted on the final version |
-| Voice, two real browsers | A real beep heard in every run, direct or through the server. Nothing sent before the first talk press |
-| Play again | 3 rounds in a row on Lab and Overgrown; also one late by 5 and 25 s, and after a real catch, on Hospital |
-| Reload in a match | All cases pass: hunter, prey standing, in a locker, with 2 hearts, while loading, and caught and watching |
-| Full-game checks (flow, combat, reload, catch, touch) | 26 of 27 pass. The other one (three jump scares in a row) depends on luck: the prey's scare needs high fear, and in this run the hunter made no catch |
-| Speed, PC | Lab 60 fps, Overgrown 57 fps (with other tests running), at most 31 draw calls |
+| Automatic tests | 40 files, all pass |
+| Hidden prey never sent, security suite, game suite | Pass (game suite 19 of 19) |
+| Two real browsers on all three maps | Voice both ways, no page errors, no security-header violations |
+| Hits | Every aimed shot counts, except while the hunter is stunned by a jump scare |
+| Join link, sleeping server, full room, mic off, settings, phone sizes | Pass |
+| Weight | Script 0.5 MB compressed. Hospital: 17 (phone) to 20 (PC) draw calls at most, unchanged by the new models; up to 6% more triangles in view |
+| Speed on this PC, in a match | About 235 fps; single hitches of 0.11 to 0.16 s for the hunter near the start |
 
 ## Known problems
 - Until this version, a hit stopped part of the page code: the prey's hearts did not drop on its own screen. Fixed, and tests/calls.test.mjs now finds calls to removed methods
-- Overgrown: one or two hitches of 0.06 to 0.15 s when play starts. On the simulated slow phone up to 0.3 s, cause not found
+- A hitch of about 0.1 s remains when play starts (was up to 0.27 s on a simulated slow phone; map upload and prey shader now happen while loading)
 - The first voice connection holds the page for about 1 s (Chrome itself). It now happens in the lobby, not at the start of a match
 - On a very bad connection (300 ms, in bursts) shots can miss unfairly: the server looks back 350 ms at most
 - Phase, net and catch cooldowns are not restored after a reload (seen in the code, not measured)
-- "VOICE: NO MIC" shows in red before the first talk press
+- PLAY AGAIN reloads the page before it returns to the room
+- The game suite's fear check proves nothing (fear stays 0 in it)
+- `textures/` and `assets-unused/` (81 MB) are still in the repo; the game does not use them
 - Not tested: a real phone, real people, players on different home networks (voice then needs a TURN server or uses the slower way through the server)
 
 - Render did not deploy by itself after a push (all earlier deploys were manual). Check it after each push
 
 ## Next
 1. Test on a real phone and play with real people
-2. Phase 6: privacy texts, security headers, settings, share link
+2. Voice between two homes; decide on a voice relay if it fails
 
 ## Waiting on you
 - Play it and say what feels wrong
@@ -110,3 +113,4 @@ Four character models make up almost all of the download.
 | 2026-12-22 | New game pushed to `main` on the user's request |
 | 2026-12-22 | **The new game is live** on Vercel and Render, with `ALLOWED_ORIGINS` and `TRUST_PROXY` set. Checked on the live site with two browsers: room, match, reload, three hits count, other websites are refused |
 | 2026-12-22 | Gun and hands are drawn in front of a door or wall; the door hint has a dark background, shows whenever E reaches the door (2.5 m), and no longer covers the locker hint on phones |
+| 2026-12-22 | Phase 6 built by four agents (settings, lobby, security, checks) and merged. New models made with Sculta after a video from the user. Hunter role now goes round. The microphone text no longer counts as read while the loading screen covers it |

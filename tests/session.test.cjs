@@ -1447,3 +1447,40 @@ test('ended lobby: reading the results for 25 s costs nothing: PLAY AGAIN still 
         assert.equal(env.s.getLobby(code).players.length, 2)
     } finally { await env.close() }
 })
+
+test('the hunter role goes round: every player has it once in three rounds', async () => {
+    const env = await setup()
+    try {
+        let { clients, code, lobby } = await lobbyOf(env, 3)
+        const tokens = tokensOf(clients, lobby)
+        const hunters = [lobby.match.hunterId]
+        for (let i = 0; i < 2; i++) {
+            endNow(env, code)
+            clients = await playAgain(env, code, clients, tokens)
+            const host = clients.find((c) => env.s.getLobby(code).players.find((p) => p.socketId === c.id)?.pid === env.s.getLobby(code).host)
+            host.emit('startGame', {})
+            await settle()
+            for (const c of clients) c.emit('ready', {})
+            await settle()
+            hunters.push(env.s.getLobby(code).match.hunterId)
+        }
+        assert.equal(new Set(hunters).size, 3, hunters.join())
+    } finally { await env.close() }
+})
+
+test('no positions of a caught or escaped prey are sent any more', async () => {
+    const env = await setup()
+    try {
+        const { clients, ids, match } = await lobbyOf(env, 3)
+        const [out, other] = ids.filter((id) => id !== match.hunterId)
+        const c = clients[ids.indexOf(other)]
+        env.s.step(200); await settle()
+        assert.ok(seen(c, 'peerMoved').some((d) => d.id === out), 'seen while it plays')
+        match.players.get(out).escaped = true
+        env.s.step(200); await settle()
+        assert.ok(seen(c, 'peerLost').some((d) => d.id === out), 'told once that it is out')
+        for (const x of clients) x.log.length = 0
+        env.s.step(3000); await settle()
+        for (const x of clients) assert.ok(!seen(x, 'peerMoved').some((d) => d.id === out))
+    } finally { await env.close() }
+})
