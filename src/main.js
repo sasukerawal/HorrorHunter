@@ -448,8 +448,8 @@ async function finishLoad() {
         clearLoading()
 
         // Phase / hide hooks → visuals
-        player.onPhaseStart = () => {
-            net.phase()
+        player.onPhaseStart = (from) => {
+            net.phase(from)
             if (gameCanvasEl) gameCanvasEl.classList.add('phase-active')
             if (viewmodel) viewmodel.setOpacity(0.3)
             audio.playFootstep(0.6)
@@ -460,7 +460,8 @@ async function finishLoad() {
         }
         player.onPhaseDenied = (reason) => {
             player.triggerShake(0.04)
-            console.log(`[Phase] denied: ${reason}`)
+            if (reason === 'nothing') lobby._notice('NOTHING BEHIND THIS WALL', 1800)
+            else if (reason === 'space') lobby._notice('NO FREE SPACE BEHIND THIS WALL', 1800)
         }
         player.onHideEnter = () => {
             soundHooks.event('locker', player.position.x, player.position.z)
@@ -502,6 +503,11 @@ net.on('matchLive', (d) => {
     if (d && d.you) restoreYou(d.you)
 })
 
+// The server's word is final: a phase it refuses is taken back
+net.on('denied', (d) => {
+    if (d && d.action === 'phase') player?.phaseRefused(d.reason, net.match.you?.phaseReadyInMs ?? 0)
+})
+
 // The server's own state for this player (the matchLive snapshot): position, facing, health, stamina, stun, fear, locker.
 function restoreYou(you) {
     if (!player) return
@@ -512,6 +518,7 @@ function restoreYou(you) {
     player.camera.position.copy(player.position)
     if (typeof you.hp === 'number') { player.hp = you.hp; hud.setHP?.(you.hp) }
     if (typeof you.stamina === 'number') player.stamina = you.stamina
+    if (typeof you.phaseReadyInMs === 'number') player.phaseCooldown = you.phaseReadyInMs / 1000
     if (typeof you.stunned === 'boolean') player.stunTimer = you.stunned ? 2 : 0
     if (typeof you.fear === 'number' && fearSystem) fearSystem.currentFear = you.fear
     // hidden: the locker key from the server; the view loop does the same each frame
@@ -787,7 +794,7 @@ function showControlsIntro(assignedRole) {
                 ['V (hold)',         'Voice Chat'],
             ],
             abilities: [
-                [touch ? '⚡ PHASE SHIFT [⚡ button]' : '⚡ PHASE SHIFT [Q / X]', 'Vanish for 1.5 s. 10 s cooldown'],
+                [touch ? '⚡ PHASE SHIFT [⚡ button]' : '⚡ PHASE SHIFT [Q / X]', 'Go through a wall that has a room behind it, or dodge a net. 1.5 s, 10 s cooldown'],
                 [touch ? '🚪 HIDE [E button]' : '🚪 HIDE [E / B]',        'Conceal yourself inside lockers'],
                 ['💉 HEALTH PICKUPS',      'Red syringes scattered around the map restore HP'],
             ],
@@ -1001,7 +1008,7 @@ function syncServerHud() {
     minimap?.update({ x: player.position.x, z: player.position.z, ry: player.euler.y, room: engine.findRoomContaining(player.position), monitors: net.match.monitors || [], exitRoom: ex.room ?? null, exitOpen: !!appliedExitRoom })
     if (role === 'prey') {
         hud.setStamina(player.getStamina())
-        hud.setPhaseState(player.getPhaseCooldown(), player.isPhasing, (fearSystem ? fearSystem.getFear() : 0) > 0.5)
+        hud.setPhaseState(player.getPhaseCooldown(), player.isPhasing, (fearSystem ? fearSystem.getFear() : 0) > 0.5, player.phaseWalk.hint === 'through')
     }
     // the exit arrow leads to the open exit; inside its room the green door is in view (the hold itself is in the loop)
     const active = role === 'prey' && ex.open
@@ -1090,6 +1097,7 @@ function gameLoop(ts = 0) {
         player.position.z = fixed.z
         if (role === 'prey') features.update(dt)
         player.update(dt, role === 'prey' ? mods : {}, localFear, realDt)
+        if (role === 'prey') player.phaseWalk.updateHint(realDt, !player.isPhasing && !player.isHiding && player.phaseCooldown <= 0)
         if (netGun) netGun.update(realDt)
         // jump height (cm above the floor) and head pitch (deg) go with the position, so others see the jump
         net.move(player.position.x, player.position.z, wrapAngle(player.euler.y), undefined,

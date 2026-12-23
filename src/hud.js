@@ -301,7 +301,7 @@ export class HUD {
         this.staminaFillEl.style.width = `${pct * 100}%`
     }
 
-    setPhaseState(cooldown, isPhasing, hasFear) {
+    setPhaseState(cooldown, isPhasing, hasFear, through = false) {
         if (!this.phaseFillEl) return
         if (isPhasing) {
             this.phaseFillEl.style.width = '100%'
@@ -314,6 +314,10 @@ export class HUD {
             this.phaseLabelEl.textContent = `PHASE ${cooldown.toFixed(1)}s`
             this.phaseWrapEl.classList.remove('active')
             this.phaseWrapEl.classList.add('locked')
+        } else if (through) {   // a wall in front that can be crossed
+            this.phaseFillEl.style.width = '100%'
+            this.phaseLabelEl.textContent = this._hint('PHASE THROUGH WALL [Q]', 'THROUGH WALL · TAP ⚡')
+            this.phaseWrapEl.classList.remove('active', 'locked')
         } else if (!hasFear) {
             this.phaseFillEl.style.width = '100%'
             this.phaseLabelEl.textContent = this._hint('PHASE [Q]', 'PHASE · TAP ⚡')

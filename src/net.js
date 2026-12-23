@@ -333,7 +333,8 @@ export function createNet({ socket, storage = null, now = () => Date.now() } = {
         hideInLocker: (lockerKey) => send('hideInLocker', { lockerKey }),
         leaveLocker: () => send('leaveLocker', {}),
         pullPrey: (lockerKey) => send('pullPrey', { lockerKey }),
-        phase: () => send('phase', {}),
+        // from: { x, z, dx, dz } = where we stand and the way we go, so the server tests the same wall
+        phase: (from) => send('phase', from ? { x: from.x, z: from.z, dx: from.dx, dz: from.dz } : {}),
         pickup: (key) => send('pickup', { key }),
         escape: () => send('escape', {}),
     }

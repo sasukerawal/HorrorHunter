@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { showHideFrame } from './hideFrame.js'
 import { getSetting } from './settings.js'
 import { isCalm } from './motion.js'
+import { PhaseWalk } from './phase.js'
 
 const COYOTE_TIME      = 0.10
 const JUMP_BUFFER      = 0.15
@@ -56,6 +57,7 @@ export class Player {
         this.isPhasing      = false
         this.phaseTimer     = 0
         this.phaseCooldown  = 0
+        this.phaseWalk      = new PhaseWalk(this, engine)   // where the prey may cross a wall, and how
         this.stamina        = STAMINA_MAX
 
         // Hiding (in a locker)
@@ -128,7 +130,7 @@ export class Player {
         this.onHideEnter  = null
         this.onHideExit   = null
         this.onJump       = null
-        this.onPhaseDenied = null  // (reason: 'fear' | 'cooldown' | 'stamina')
+        this.onPhaseDenied = null  // (reason: 'cooldown' | 'stamina' | 'nothing' | 'space')
 
         this._setupInput()
         this._createPeerMesh()
@@ -457,24 +459,43 @@ export class Player {
             if (this.onPhaseDenied) this.onPhaseDenied('stamina')
             return false
         }
-        const fear = currentFear ?? this.lastFear ?? 0   // no fear requirement: the server decides cooldown and stamina
+        // a wall in front with nothing behind it, or no place to stand there: refused, and it costs nothing
+        const probe = this.phaseWalk.probe()
+        if (probe.refused) {
+            if (this.onPhaseDenied) this.onPhaseDenied(probe.refused)
+            return false
+        }
+        this.phaseWalk.begin(probe)
         this.isPhasing     = true
         this.phaseTimer    = PHASE_DURATION
         this.phaseCooldown = PHASE_COOLDOWN
         this.stamina       = Math.max(0, this.stamina - PHASE_STAMINA)
-        if (this.onPhaseStart) this.onPhaseStart()
+        if (this.onPhaseStart) this.onPhaseStart(probe)
         return true
     }
 
     _endPhase() {
-        // Safety check: if stuck inside a wall, push to nearest empty cell
-        if (this._isInsideAnyCollider(this.position)) {
-            const safe = this._findNearestSafePos(this.position)
-            if (safe) this.position.copy(safe)
-        }
+        this.phaseWalk.reset()
+        this._unstick()
         this.isPhasing  = false
         this.phaseTimer = 0
         if (this.onPhaseEnd) this.onPhaseEnd()
+    }
+
+    // The server refused the phase we had begun: give back what it cost. Whoever is in a wall already is carried out.
+    phaseRefused(reason, readyInMs = 0) {
+        if (!this.isPhasing) return
+        this.phaseTimer = 0
+        this.phaseCooldown = readyInMs / 1000
+        this.stamina = Math.min(STAMINA_MAX, this.stamina + PHASE_STAMINA)
+        if (this.onPhaseDenied) this.onPhaseDenied(reason)
+    }
+
+    // Inside a collider for whatever reason: out to the nearest free place in this room
+    _unstick() {
+        if (!this._isInsideAnyCollider(this.position)) return
+        const safe = this.phaseWalk.freeSpot()
+        if (safe) { this.position.x = safe.x; this.position.z = safe.z }
     }
 
     _isInsideAnyCollider(pos) {
@@ -558,8 +579,8 @@ export class Player {
 
         // Phase tick
         if (this.isPhasing) {
-            this.phaseTimer -= dt
-            if (this.phaseTimer <= 0) this._endPhase()
+            this.phaseTimer -= realDt   // real time, as on the server
+            if (this.phaseTimer <= 0 && !this.phaseWalk.busy()) this._endPhase()   // in a wall: first out of it (_moveAndCollide)
         }
 
         // Frozen while hiding — only camera-shake decays
@@ -598,6 +619,7 @@ export class Player {
             dir.addScaledVector(camRight,    v.x)
         }
         if (dir.lengthSq() > 1) dir.normalize()
+        this.phaseWalk.assist(dir)
 
         // Gamepad right stick — camera look
         if (this._gpLook.lengthSq() > 0.01) {
@@ -669,7 +691,7 @@ export class Player {
 
         // Move & collide
         const delta = this._delta.copy(this.velocity).multiplyScalar(dt)
-        this._moveAndCollide(delta)
+        this._moveAndCollide(delta, dt)
 
         // Camera follows
         this.camera.position.copy(this.position)
@@ -695,17 +717,10 @@ export class Player {
         }
     }
 
-    _moveAndCollide(delta) {
+    _moveAndCollide(delta, dt = 1 / 60) {
+        // Phase: a wall with a room behind it lets us through (src/phase.js); everything else stays solid
+        if (this.isPhasing && this.phaseWalk.step(delta, dt)) return
         const nextPos = this._nextPos.copy(this.position).add(delta)
-
-        // Phase: ignore all AABB collision but keep world bounds + ground
-        if (this.isPhasing) {
-            this.position.copy(nextPos)
-            this.position.x = Math.max(-50, Math.min(50, this.position.x))
-            this.position.z = Math.max(-50, Math.min(50, this.position.z))
-            this.wallContact = false
-            return
-        }
 
         if (this.role === 'hunter' && this.engine.ventZones?.length) {
             const testPt = this._tempVec.set(nextPos.x, 0.5, nextPos.z)
@@ -753,6 +768,7 @@ export class Player {
             const xOk = tryAxis(delta.x, 0)
             const zOk = tryAxis(0, delta.z)
             if (!xOk && !zOk) {
+                this._unstick()
                 this.wallContact = true
                 // Kill the velocity component pushing into the wall so we don't keep accelerating
                 this.velocity.x *= 0.1
@@ -794,7 +810,7 @@ export class Player {
         this._groundRaycaster.near = 0
         this._groundRaycaster.far = this.height + 0.6
         this._groundMeshes.length = 0
-        for (const { mesh } of this.engine.getCollisionEntriesNear(this.position)) {
+        for (const { mesh } of this.phaseWalk.gate ? [] : this.engine.getCollisionEntriesNear(this.position)) {   // in a wall: the plain floor, not the top of the door
             if (mesh) this._groundMeshes.push(mesh)
         }
         const hits = this._groundRaycaster.intersectObjects(this._groundMeshes, false)
