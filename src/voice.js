@@ -1,6 +1,6 @@
 // src/voice.js — Proximity voice. Transport priority:
 //   1. WebRTC P2P (STUN)            — best latency
-//   2. WebRTC via TURN (env config) — covers symmetric NATs, still low latency
+//   2. WebRTC via TURN (login from our server) — covers symmetric NATs, still low latency
 //   3. socket.io PCM relay          — LAST resort. TCP means head-of-line
 //      blocking (a lost packet stalls the stream), so quality degrades under
 //      loss — but degraded audio beats the silence it replaces. It carries a
@@ -13,6 +13,7 @@ const PANIC_COOLDOWN      = 1.4
 const RECONNECT_MAX_WAIT  = 16000   // ms — cap for exponential back-off
 const RELAY_MAX_LAG       = 0.3     // s — relayed voice further behind than this is skipped
 const RELAY_RATE          = 16000   // Hz — mono PCM sample rate for relayed audio
+const TURN_RENEW_MS       = 20 * 60 * 1000 // a TURN login that ends sooner than this is replaced
 
 // VAD (Voice Activity Detection) — gates ONLY the PCM relay stream (bandwidth)
 // and the HUD mic indicator. The WebRTC track itself is ALWAYS transmitting
@@ -26,8 +27,8 @@ const VAD_MIN_CLOSE  = 0.003  // absolute floor for the close threshold
 const VAD_HANGOVER   = 0.5    // seconds — keep gate open this long after RMS drops
 const VAD_START_OPEN_MS = 5000 // relay transmits unconditionally this long after start
 
-// STUN handles NAT discovery; a real TURN server (configured via env — see
-// .env.example) is REQUIRED for peers behind symmetric NATs / blocked UDP.
+// STUN handles NAT discovery; a real TURN server (set on the game server: TURN_URLS and
+// TURN_SECRET, see .env.example) is REQUIRED for peers behind symmetric NATs / blocked UDP.
 // The old anonymous openrelay TURN is dead (now requires an account), so it
 // was removed — dead TURN entries only slow down ICE gathering.
 const STUN_SERVERS = [
@@ -72,10 +73,10 @@ export class VoiceChat {
         this._currentRMS     = 0
         this._voiceFear      = 0      // 0..1 — sustained loudness/breathing → fear surrogate
 
-        // ICE — STUN immediately; TURN credentials load async from env config
-        this._iceServers = [...STUN_SERVERS]
-        this._turnReady  = false
-        this._icePromise = this._initIceServers()
+        // ICE — STUN immediately; the game server gives a short-lived TURN login once we are in a room
+        this._iceServers  = [...STUN_SERVERS]
+        this._turnEndsAt  = 0                   // Date.now() when the login ends; 0 = there is none
+        this._icePromise  = Promise.resolve()
 
         // Transport health + socket.io relay fallback
         this._voiceOut     = null        // dedicated output gain — full volume, not the SFX master
@@ -117,47 +118,22 @@ export class VoiceChat {
     unlockAudio() { this._unlockAudio() }
 
     /**
-     * Resolve the ICE server list. TURN is required for symmetric NATs; config
-     * comes from Vite env (see .env.example):
-     *   VITE_TURN_CREDENTIALS_URL — a Metered-style endpoint returning a JSON
-     *     array of iceServers (create a free app at metered.ca, 50 GB/mo)
-     *   VITE_TURN_URL / VITE_TURN_USERNAME / VITE_TURN_CREDENTIAL — static TURN
+     * Ask the game server for a TURN login (server/turn.cjs). It answers only a player in a room, and with
+     * nothing when no TURN server is set: then STUN and the socket relay do the work. Never rejects.
      */
-    async _initIceServers() {
-        const servers = [...STUN_SERVERS]
-        const credUrl = import.meta.env?.VITE_TURN_CREDENTIALS_URL
-        const turnUrl = import.meta.env?.VITE_TURN_URL
-        try {
-            if (credUrl) {
-                const ctrl = new AbortController()
-                const timer = setTimeout(() => ctrl.abort(), 3500)
-                const resp = await fetch(credUrl, { signal: ctrl.signal })
+    _askTurnLogin() {
+        if (this._turnEndsAt - Date.now() > TURN_RENEW_MS) return   // the one we have lasts long enough
+        this._icePromise = new Promise((resolve) => {
+            const timer = setTimeout(resolve, 3500)
+            this.socket.emit('turnLogin', {}, (login) => {
                 clearTimeout(timer)
-                if (resp.ok) {
-                    const fetched = await resp.json()
-                    if (Array.isArray(fetched) && fetched.length) {
-                        servers.push(...fetched)
-                        this._turnReady = true
-                        console.log(`[Voice] TURN credentials loaded (${fetched.length} ICE entries)`)
-                    }
+                if (Array.isArray(login?.iceServers) && login.iceServers.length) {
+                    this._iceServers = [...STUN_SERVERS, ...login.iceServers]
+                    this._turnEndsAt = Date.now() + login.lifetimeS * 1000
                 }
-            } else if (turnUrl) {
-                servers.push({
-                    urls:       turnUrl,
-                    username:   import.meta.env?.VITE_TURN_USERNAME   ?? '',
-                    credential: import.meta.env?.VITE_TURN_CREDENTIAL ?? '',
-                })
-                this._turnReady = true
-                console.log('[Voice] Static TURN server configured')
-            }
-        } catch (err) {
-            console.warn('[Voice] TURN credential fetch failed:', err.message)
-        }
-        if (!this._turnReady) {
-            console.warn('[Voice] No TURN server configured — cross-network P2P may fail for strict NATs; the socket relay will cover those peers. Set VITE_TURN_CREDENTIALS_URL (see .env.example).')
-        }
-        this._iceServers = servers
-        return servers
+                resolve()
+            })
+        })
     }
 
     // ── PUBLIC ──────────────────────────────────────────────────────────────────
@@ -187,8 +163,9 @@ export class VoiceChat {
 
         console.log(`[Voice] Starting as ${role}; peers=${peers.map(p => `${p.id}:${p.role}`).join(', ') || 'none'}`)
 
-        // Give TURN credentials up to 4 s to arrive before dialing peers —
+        // Give the TURN login up to 4 s to arrive before dialing peers —
         // connections made without TURN can't reach symmetric-NAT peers.
+        if (this._turnEndsAt) this._askTurnLogin()   // a long wait in the lobby: take a new one if it ends soon
         try {
             await Promise.race([this._icePromise, new Promise(r => setTimeout(r, 4000))])
         } catch {}
@@ -274,6 +251,9 @@ export class VoiceChat {
     // ── PRIVATE — SIGNALING ──────────────────────────────────────────────────────
 
     _wireSignaling() {
+        // in a room (made, joined, or back after a reload): the login is here before the match starts
+        for (const type of ['lobbyCreated', 'lobbyJoined']) this.socket.on(type, () => this._askTurnLogin())
+
         this.socket.on('voiceOffer', ({ fromId, description }) => {
             this._handleVoiceOffer({ fromId, description })
         })

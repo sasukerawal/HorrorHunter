@@ -4,8 +4,10 @@ const express = require('express')
 const http = require('http')
 const { Server } = require('socket.io')
 const { attachSession } = require('./session.cjs')
+const { turnConfig, turnLogin, createAddressLimit, LIFETIME_S } = require('./turn.cjs')
 
 const app = express()
+app.disable('x-powered-by')
 const server = http.createServer(app)
 
 // Set ALLOWED_ORIGINS=https://your.site,https://other.site in production
@@ -26,6 +28,21 @@ const io = new Server(server, {
     allowRequest: originAllowed,
     cors: { origin: ALLOWED_ORIGINS.length > 0 ? ALLOWED_ORIGINS : '*', methods: ['GET', 'POST'] },
     maxHttpBufferSize: 64 * 1024,
+    serveClient: false,   // the page brings its own client
+})
+// This server gives out no pages: nothing it answers may be guessed as another type or framed.
+// Set before Express and Socket.IO see the request, so their error answers have it too.
+server.prependListener('request', (req, res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('X-Frame-Options', 'DENY')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+})
+
+// Bad requests (e.g. a broken % code) get a short answer. Express would show the error with file paths outside production.
+app.use((req, res) => { res.status(404).type('txt').send('Not found') })
+app.use((err, req, res, next) => {
+    if (res.headersSent) return next(err)
+    res.status(err.status >= 400 && err.status < 500 ? err.status : 500).type('txt').send('Bad request')
 })
 
 const MAX_VOICE_CHUNK = 8 * 1024
@@ -37,6 +54,7 @@ const SDP_TYPES = ['offer', 'answer', 'pranswer', 'rollback']
 const RATE_LIMITS = {
     voiceData: { rate: 30, burst: 30 },
     voiceIceCandidate: { rate: 50, burst: 150 },
+    turnLogin: { rate: 1 / 60, burst: 3 },
     default: { rate: 30, burst: 60 },
 }
 
@@ -98,6 +116,13 @@ function voiceRelay(socket, data, event, field, pick) {
 // TRUST_PROXY=1 only behind a proxy (Render) that sets x-forwarded-for: otherwise any client could fake its address
 const attached = attachSession(io, { maxPlayers: 8, trustProxy: process.env.TRUST_PROXY === '1' })
 
+// Voice relay logins (see turn.cjs). Without TURN_URLS and TURN_SECRET there are none and voice works as before.
+const turn = turnConfig(process.env)
+if (!turn && (process.env.TURN_URLS || process.env.TURN_SECRET)) {
+    console.warn('[WARN] TURN is off: TURN_URLS (turn: or turns: addresses) and TURN_SECRET must both be set')
+}
+const turnByAddress = createAddressLimit()
+
 io.on('connection', (socket) => {
     console.log(`[+] Connected: ${socket.id}`)
 
@@ -111,6 +136,15 @@ io.on('connection', (socket) => {
 
     handle(socket, 'voiceIceCandidate', (data) => {
         voiceRelay(socket, data, 'voiceIceCandidate', 'candidate', pickCandidate)
+    })
+
+    // A login for the voice relay: only for a player who has a seat in a room. The answer goes to the asker alone.
+    handle(socket, 'turnLogin', (data, reply) => {
+        if (typeof reply !== 'function') return
+        const { lobbyCode, pid, addr } = socket.data
+        const seated = !!lobbyCode && attached.socketIdOf(lobbyCode, pid) === socket.id
+        if (!turn || !seated || !turnByAddress.allow(addr, Date.now())) return reply(null)
+        reply({ iceServers: [turnLogin(turn, Date.now())], lifetimeS: LIFETIME_S })
     })
 
     // PCM audio relay — fallback voice transport when peers' WebRTC can't connect.
