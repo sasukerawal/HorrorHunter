@@ -8,6 +8,9 @@ import { VolumetricFlashlight } from './volumetricFlashlight.js'
 import { createFlicker, flickerAt, allDipAt } from './lampFlicker.js'
 import { exitDoorOf } from '../shared/exit-door.js'
 import { graphicsQuality } from './assets.js'
+import { getSetting } from './settings.js'
+import { isCalm } from './motion.js'
+import { verticalFov } from './fov.js'
 import { createHeart, beatHeart } from './heartMesh.js'
 
 const FLASHLIGHT_BASE_INTENSITY = 70             // high so cone interior is clearly visible
@@ -537,7 +540,7 @@ export class Engine {
         fill.intensity  = this._newMap ? 0 : baseInt * flicker * 0.3
 
         // Sway only kicks in at very high BPM (130+) and stays subtle
-        if (bpm > 130) {
+        if (bpm > 130 && !isCalm()) {
             const sh = Math.min(0.025, (bpm - 130) / 1200)
             this._swayTime += dt
             const t = this._swayTime
@@ -560,7 +563,7 @@ export class Engine {
     update(elapsed, fearLevel = 0, dt = 0.016, bpm = 75) {
         this._trackFPS(dt)
         this.mapData?.tickMonitors?.(dt)
-        this.mapData?.setGrowth?.(elapsed, fearLevel, bpm, this._reducedMotion)   // Overgrown spread: clock + fear, forward only
+        this.mapData?.setGrowth?.(elapsed, fearLevel, bpm, isCalm())   // Overgrown spread: clock + fear, forward only
         this._updateForcedFlashlight(dt)
 
         // Ghost lights — update every 3rd frame to save CPU/GPU uniform uploads.
@@ -579,7 +582,7 @@ export class Engine {
         }
 
         this._updateFlashlight(fearLevel, bpm, dt)
-        for (const h of this._hearts ?? []) beatHeart(h, elapsed, fearLevel, this._reducedMotion)
+        for (const h of this._hearts ?? []) beatHeart(h, elapsed, fearLevel, isCalm())
         this._animateDoors(dt)
         this._updateViewCulling()
 
@@ -627,8 +630,7 @@ export class Engine {
             this._emergencyTimer += dt
             const pulse = 4 + Math.sin(this._emergencyTimer * 7) * 2.5
             // One short dropout every 2 s: with the 1.1 Hz pulse this stays below 3 flashes a second
-            const calm  = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-            const flick = !calm && this._emergencyTimer % 2 < 0.07 ? 0 : 1
+            const flick = !isCalm() && this._emergencyTimer % 2 < 0.07 ? 0 : 1
             this._emergencyLight.intensity = pulse * flick
         }
     }
@@ -682,18 +684,11 @@ export class Engine {
         this.renderer.setPixelRatio(base * this._pixelScales[this._pixelTier])
     }
 
-    /** Vertical FOV from the screen shape. Landscape keeps 75° vertical (about 108° wide at 16:9).
-     *  Portrait keeps the horizontal view near the landscape 75° and limits the vertical FOV
-     *  to 90° so it does not look fisheyed. */
+    /** Vertical FOV from the player's setting and the screen shape (src/fov.js). Called again when either changes. */
     _applyFov() {
         if (!this.camera) return
         const aspect = window.innerWidth / window.innerHeight
-        let vfov = 75
-        if (aspect < 1) {
-            const halfH = Math.tan(THREE.MathUtils.degToRad(37.5))
-            vfov = Math.min(90, THREE.MathUtils.radToDeg(2 * Math.atan(halfH / aspect)))
-        }
-        this.camera.fov = vfov
+        this.camera.fov = verticalFov(getSetting('fov'), aspect)
         this.camera.aspect = aspect
         this.camera.updateProjectionMatrix()
     }
@@ -1203,7 +1198,6 @@ export class Engine {
     /** The heart of the map: one mesh per heart room (heart-chamber in the lab, the-heart in the overgrown), beating by scale. */
     async _buildHearts() {
         this._hearts = []
-        this._reducedMotion = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
         const hearts = {
             'heart-chamber': { y: 1.9, scale: 0.95, glow: [0.75, 0.85, 0.9] },                    // hangs in the tank
             'the-heart': { y: 1.9, scale: 1.0, glow: [1.0, 0.45, 0.4] },                          // hangs from the ceiling

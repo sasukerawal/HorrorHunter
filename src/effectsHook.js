@@ -40,7 +40,7 @@ function findActiveExit(engine) {
     return engine.activeExit?.()?.group ?? null
 }
 
-let reduced = false   // the system's reduced-motion setting, from attach()
+let reduced = false   // the player's flashing setting, from attach() and setReducedFlashing()
 
 export function attach(engine, mapData, quality = 'high', reducedFlashing = false) {
     detach()
@@ -163,7 +163,7 @@ export function netHit(point, normal, centre, radius) { fx?.netImpact(point, nor
 export function blood(pos, dir = null, size = 0.1) { fx?.bloodDrop(pos, dir, size) }
 export function pulse(dirWorld, strength = 1) { fx?.hunterPulse(dirWorld, strength) }
 export function setQuality(q) { fx?.setQuality(q) }
-export function setReducedFlashing(v) { fx?.setReducedFlashing(v) }
+export function setReducedFlashing(v) { reduced = !!v; fx?.setReducedFlashing(v) }
 
 export function detach() {
     if (eng && eng.fx === renderHook) eng.fx = null

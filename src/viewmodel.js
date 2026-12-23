@@ -1,6 +1,8 @@
 // src/viewmodel.js — Procedural First-Person Viewmodels (Net Gun + Flashlight)
 import * as THREE from 'three'
 import { handGeometry } from './figures.js'
+import { getSetting } from './settings.js'
+import { handScale } from './fov.js'
 
 // Share of its own light for the hunter's gun and flashlight: a dim, faint body in the dark (the room is not lit by it)
 const VM_EMISSIVE = 0.25
@@ -186,16 +188,13 @@ export class Viewmodel {
         const bobX = Math.cos(this._bobPhase) * bobAmplitude
         const bobY = Math.sin(this._bobPhase * 2) * bobAmplitude
 
-        this.group.position.set(
-            0.35 + bobX,
-            -0.35 + bobY,
-            -0.55
-        )
+        // Another field of view: grow sideways and upwards only, so the hands stay where they are on the screen
+        const k = handScale(getSetting('fov'), this.camera.aspect)
+        this.group.scale.set(k, k, 1)
+        this.group.position.set((0.35 + bobX) * k, (-0.35 + bobY) * k, -0.55)
         this.group.rotation.z = bobX * 2 // subtle tilt when walking
 
-        // Flashlight tip flicker synced to engine
-        if (this._flashlightTip) {
-            this._flashlightTip.material.emissiveIntensity = 0.6 + Math.random() * 0.4
-        }
+        // The flashlight tip glows with a slow waver (never a new random value per frame: that is a flicker)
+        if (this._flashlightTip) this._flashlightTip.material.emissiveIntensity = 0.8 + 0.1 * Math.sin(this._bobPhase)
     }
 }

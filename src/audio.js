@@ -33,6 +33,7 @@ export class AudioSystem {
         this.phone = opts.phone ?? isPhone()
         this.enabled = false
         this.masterGain = null
+        this.masterVolume = 0.7                          // the player's game volume, also before the context exists
         this.bus = null
         this.limiter = null
         this.convolver = null
@@ -80,7 +81,7 @@ export class AudioSystem {
     _graph() {
         const c = this.ctx
         this.masterGain = c.createGain()
-        this.masterGain.gain.value = 0.7                 // user volume (setMasterVolume)
+        this.masterGain.gain.value = this.masterVolume   // user volume (setMasterVolume)
         // Limiter at the very end: a compressor, then a hard ceiling at 0.7 (about -3 dBFS) that no overlap can pass
         this.limiter = c.createDynamicsCompressor()
         this.limiter.threshold.value = -6
@@ -797,6 +798,7 @@ export class AudioSystem {
     }
 
     setMasterVolume(v) {
+        this.masterVolume = v
         if (this.masterGain) this.masterGain.gain.value = v
     }
 }
