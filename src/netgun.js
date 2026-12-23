@@ -58,7 +58,7 @@ export class NetGun {
     /** Never fire through the lobby / intro / game-over overlays —
      *  otherwise the click that dismisses the intro wastes a net + cooldown. */
     _uiClear() {
-        for (const id of ['ui-overlay', 'controls-intro', 'gameover-overlay', 'info-overlay']) {
+        for (const id of ['ui-overlay', 'controls-intro', 'gameover-overlay', 'info-overlay', 'settings-panel']) {
             const el = document.getElementById(id)
             if (el && !el.classList.contains('hidden')) return false
         }

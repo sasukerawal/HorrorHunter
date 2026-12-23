@@ -99,12 +99,11 @@ body {
 }
 @keyframes scareIn { to { opacity: 1; } }
 
-/* Reduced motion: the open mouth fades in over 0.4 s, nothing moves */
-@media (prefers-reduced-motion: reduce) {
-  #jumpscare-overlay.active { animation: jumpscareFade 0.4s ease-out forwards; }
-  #jumpscare-overlay.active #jumpscare-face { animation: none; }
-  #jumpscare-overlay.active .scare-2, #jumpscare-overlay.active .scare-3 { animation: none; opacity: 1; }
-}
+/* html.reduced-motion: set by src/motion.js from the player's setting, or from the device when the setting is automatic.
+   Reduced motion: the open mouth fades in over 0.4 s, nothing moves */
+.reduced-motion #jumpscare-overlay.active { animation: jumpscareFade 0.4s ease-out forwards; }
+.reduced-motion #jumpscare-overlay.active #jumpscare-face { animation: none; }
+.reduced-motion #jumpscare-overlay.active .scare-2, .reduced-motion #jumpscare-overlay.active .scare-3 { animation: none; opacity: 1; }
 
 @keyframes jumpscareFade {
   from { opacity: 0; }
@@ -760,11 +759,9 @@ body::after {
   50%      { transform: translate(1px, -1px); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .fear-glitch,
-  .high-panic {
-    animation: none !important;
-  }
+.reduced-motion .fear-glitch,
+.reduced-motion .high-panic {
+  animation: none !important;
 }
 
 /* ==================== INTERACTION PROMPT ==================== */
@@ -1342,10 +1339,10 @@ body.touch-ui #controls-intro * {
 }
 
 #ci-objective {
-  font-size: 0.7rem;
+  font-size: 0.875rem;
   font-family: var(--font-mono);
-  color: #888;
-  letter-spacing: 2px;
+  color: #bbb;
+  letter-spacing: 1px;
   text-align: center;
   margin-bottom: 20px;
   padding-bottom: 16px;
@@ -1354,9 +1351,9 @@ body.touch-ui #controls-intro * {
 
 .ci-section-label {
   font-family: var(--font-mono);
-  font-size: 0.58rem;
-  letter-spacing: 4px;
-  color: #444;
+  font-size: 0.875rem;
+  letter-spacing: 3px;
+  color: #999;
   text-transform: uppercase;
   margin-top: 16px;
   margin-bottom: 8px;
@@ -1372,9 +1369,8 @@ body.touch-ui #controls-intro * {
 
 .ci-key {
   font-family: var(--font-mono);
-  font-size: 0.65rem;
+  font-size: 0.875rem;
   color: var(--cyan);
-  letter-spacing: 1px;
   white-space: nowrap;
   background: rgba(0, 255, 204, 0.07);
   border: 1px solid rgba(0, 255, 204, 0.22);
@@ -1385,9 +1381,8 @@ body.touch-ui #controls-intro * {
 
 .ci-action {
   font-family: var(--font-mono);
-  font-size: 0.65rem;
-  color: #bbb;
-  letter-spacing: 1px;
+  font-size: 0.875rem;
+  color: #ddd;
   text-align: right;
 }
 
@@ -1402,17 +1397,16 @@ body.touch-ui #controls-intro * {
 
 .ci-ability-name {
   font-family: var(--font-mono);
-  font-size: 0.7rem;
-  color: #ddd;
-  letter-spacing: 1px;
+  font-size: 0.875rem;
+  color: #fff;
   margin-bottom: 2px;
 }
 
 .ci-ability-desc {
   font-family: var(--font-mono);
-  font-size: 0.6rem;
-  color: #555;
-  letter-spacing: 1px;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  color: #bbb;
 }
 
 #ci-footer {
@@ -1425,9 +1419,9 @@ body.touch-ui #controls-intro * {
 
 #ci-countdown {
   font-family: var(--font-mono);
-  font-size: 0.7rem;
-  color: #555;
-  letter-spacing: 3px;
+  font-size: 0.875rem;
+  color: #bbb;
+  letter-spacing: 2px;
 }
 
 #ci-cdown {
@@ -1437,9 +1431,9 @@ body.touch-ui #controls-intro * {
 
 #ci-skip {
   font-family: var(--font-mono);
-  font-size: 0.55rem;
-  color: #333;
-  letter-spacing: 2px;
+  font-size: 0.875rem;
+  color: #aaa;
+  letter-spacing: 1px;
   margin-top: 6px;
   text-transform: uppercase;
 }
@@ -1748,45 +1742,79 @@ body.pad-on:not(.touch-ui) .kb-only { display: none; }
   margin-top: 18px;
 }
 
+/* ==================== SETTINGS PANEL (src/settingsPanel.js; the box and title are the credits ones) ==================== */
+#settings-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 190;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(8px, env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
+  background: rgba(0, 0, 0, 0.75);
+}
+.settings-box { overscroll-behavior: contain; font-size: 0.95rem; color: #ddd; color-scheme: dark; outline: none; }
+.set-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  padding: 10px 0;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.set-row legend { float: left; padding-bottom: 8px; }
+.set-row input[type="range"], .set-options, .set-note { grid-column: 1 / -1; }
+.set-value { color: var(--cyan); }
+.set-row input[type="range"] { width: 100%; height: 44px; accent-color: var(--cyan); cursor: pointer; }
+.set-check { min-height: 52px; cursor: pointer; }
+.set-check input { width: 28px; height: 28px; accent-color: var(--cyan); cursor: pointer; }
+.set-options { clear: both; display: flex; gap: 8px; }
+.set-options label { position: relative; flex: 1 1 0; }
+.set-options input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.set-options span { display: flex; align-items: center; justify-content: center; min-height: 44px; height: 100%; padding: 4px 8px; text-align: center; color: #bbb; border: 1px solid #666; border-radius: 2px; }
+.set-options input:checked + span { color: #fff; border-color: var(--cyan); background: rgba(0, 255, 204, 0.14); box-shadow: inset 0 -3px 0 var(--cyan); }
+.set-options input:focus-visible + span, .set-row > input:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.set-note { margin-top: 6px; font-size: 0.875rem; line-height: 1.4; color: #aaa; }
+.set-buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.set-buttons .btn { flex: 1 1 200px; margin-top: 0; font-size: 0.9rem; }
+.set-buttons .btn-credits { color: #bbb; }
+.set-buttons .btn-host { background: #d80033; }   /* white text on it: 5.3 to 1 */
+
 /* ==================== REDUCED MOTION (site-wide) ==================== */
-@media (prefers-reduced-motion: reduce) {
-  .glitch-title,
-  .timer-panic,
-  #phase-wrap.active .meter-label,
-  .hp-hearts.hp-critical,
-  #extraction-arrow,
-  #mic-indicator,
-  #game-canvas.phase-active {
-    animation: none !important;
-  }
-  #game-canvas.phase-active { filter: hue-rotate(180deg) saturate(1.2) !important; }
-  #voice-panic-pulse { transition-duration: 0.6s; }
+.reduced-motion .glitch-title,
+.reduced-motion .timer-panic,
+.reduced-motion #phase-wrap.active .meter-label,
+.reduced-motion .hp-hearts.hp-critical,
+.reduced-motion #extraction-arrow,
+.reduced-motion #mic-indicator,
+.reduced-motion #game-canvas.phase-active {
+  animation: none !important;
 }
+.reduced-motion #game-canvas.phase-active { filter: hue-rotate(180deg) saturate(1.2) !important; }
+.reduced-motion #voice-panic-pulse { transition-duration: 0.6s; }
 
-/* How-to-play on phones: bigger text, tighter spacing so the whole list fits in landscape */
+/* How-to-play on phones: tighter spacing so the whole list fits */
 @media (max-width: 900px) {
-  #controls-intro-box { padding: 18px 20px; width: 94%; }
+  #controls-intro-box { padding: 14px 16px; width: 94%; }
   #ci-role { font-size: 1.6rem; margin-bottom: 4px; }
-  #ci-objective { font-size: 0.72rem; margin-bottom: 10px; padding-bottom: 8px; }
-  .ci-section-label { font-size: 0.66rem; margin-top: 10px; margin-bottom: 4px; color: #666; }
+  #ci-objective { letter-spacing: 0; margin-bottom: 6px; padding-bottom: 8px; }
+  .ci-section-label { margin-top: 8px; margin-bottom: 4px; }
   .ci-row { padding: 2px 0; }
-  .ci-key { font-size: 0.76rem; padding: 3px 8px; }
-  .ci-action { font-size: 0.76rem; color: #ddd; }
   .ci-ability-row { padding: 4px 0; }
-  .ci-ability-name { font-size: 0.8rem; }
-  .ci-ability-desc { font-size: 0.72rem; color: #888; line-height: 1.4; }
-  #ci-footer { margin-top: 10px; padding-top: 8px; }
-  #ci-countdown { font-size: 0.8rem; color: #888; }
-  #ci-cdown { font-size: 1.2rem; }
-  #ci-skip { font-size: 0.68rem; color: #777; margin-top: 4px; }
+  #ci-footer { margin-top: 8px; padding-top: 6px; }
+  #ci-skip, #ci-help { margin-top: 2px; }
 }
 
+/* landscape phones: controls and abilities side by side, the last lines in one row */
 @media (max-height: 500px) {
-  #controls-intro-box { padding: 12px 18px; }
-  #ci-role { font-size: 1.3rem; }
-  #ci-objective { margin-bottom: 6px; padding-bottom: 6px; }
-  .ci-section-label { margin-top: 6px; }
+  #controls-intro-box { max-width: 860px; padding: 8px 16px; }
+  #ci-role { font-size: 1.3rem; margin-bottom: 2px; }
+  #ci-objective { margin-bottom: 2px; padding-bottom: 4px; }
+  #ci-body { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; }
+  .ci-section-label { margin-top: 4px; margin-bottom: 2px; }
   .ci-row { padding: 1px 0; }
+  .ci-ability-row { padding: 2px 0; }
+  #ci-footer { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 18px; margin-top: 4px; padding-top: 2px; }
 }
 
 /* Narrow portrait phones (360-400 px wide): corners are full, so the fear graph goes bottom-centre
@@ -1879,15 +1907,15 @@ body.pad-on:not(.touch-ui) .kb-only { display: none; }
   color: #ddd;
 }
 .info-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--border); }
-.info-tabs button { min-height: 44px; min-width: 44px; margin-right: 6px; padding: 0 12px; background: transparent; color: #aaa; border: 1px solid #444; font-family: inherit; }
+.info-tabs button { font-size: 0.9rem; min-height: 44px; min-width: 44px; margin-right: 6px; padding: 0 12px; background: transparent; color: #aaa; border: 1px solid #444; font-family: inherit; }
 .info-tabs button.on { color: #fff; border-color: var(--cyan); }
 .info-close { min-height: 44px; min-width: 44px; background: transparent; color: #fff; border: 1px solid #444; font-size: 1.3rem; }
-.info-body { overflow-y: auto; padding: 8px 14px; min-height: 0; font-size: 0.85rem; line-height: 1.45; }
-.info-body h3 { font-size: 0.8rem; letter-spacing: 2px; color: var(--cyan); margin: 10px 0 4px; }
+.info-body { overflow-y: auto; padding: 8px 14px; min-height: 0; font-size: 0.9rem; line-height: 1.45; }
+.info-body h3 { font-size: 0.875rem; letter-spacing: 2px; color: var(--cyan); margin: 10px 0 4px; }
 .info-body ul { margin: 0; padding-left: 18px; }
 .info-body li { margin-bottom: 4px; }
-.info-foot { margin: 0; padding: 6px 10px; font-size: 0.7rem; color: #888; border-top: 1px solid var(--border); }
-#ci-help { margin-top: 8px; font-size: 0.75rem; color: var(--cyan); }
+.info-foot { margin: 0; padding: 6px 10px; font-size: 0.875rem; color: #aaa; border-top: 1px solid var(--border); }
+#ci-help { margin-top: 2px; font-size: 0.875rem; color: var(--cyan); }
 
 /* ==================== MINIMAP ==================== */
 #minimap { width: 150px; margin-top: 8px; pointer-events: none; opacity: 0.88; }
@@ -1897,7 +1925,7 @@ body.pad-on:not(.touch-ui) .kb-only { display: none; }
 #minimap .mm-me { position: absolute; left: -5px; top: -7px; width: 10px; height: 14px; background: #fff; clip-path: polygon(50% 0, 100% 100%, 50% 75%, 0 100%); transition: transform 0.1s linear; }
 #minimap .mm-room { margin-top: 3px; font-size: 0.68rem; letter-spacing: 0; color: #cfd9dd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 900px), (max-height: 500px) { #minimap { width: 104px; margin-top: 4px; } #minimap .mm-room { font-size: 0.6rem; } }
-@media (prefers-reduced-motion: reduce) { #minimap .mm-me { transition: none; } }
+.reduced-motion #minimap .mm-me { transition: none; }
 
 /* the help button is for touch; on PC a small hint sits bottom right, clear of the top-right HUD (FEAR, VOICE) */
 @media (pointer: coarse) { #info-btn { display: flex; align-items: center; justify-content: center; } }
@@ -1916,8 +1944,10 @@ body.pad-on:not(.touch-ui) .kb-only { display: none; }
 @media (pointer: coarse) { #info-hint { display: none; } }
 
 /* the heartbeat setting in the help overlay: three buttons, each 44 px or more */
-.info-heart { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 4px; }
-.info-heart span { font-size: 0.8rem; letter-spacing: 1px; color: #aab; margin-right: 6px; }
+.info-heart { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 10px; font-size: 0.9rem; }
+.info-heart .info-settings { margin-left: auto; border-color: var(--cyan); }
+#info-overlay button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.info-heart span { font-size: 0.875rem; letter-spacing: 1px; color: #aab; margin-right: 6px; }
 .info-heart button { min-height: 44px; min-width: 64px; padding: 0 12px; background: transparent; color: #ddd; border: 1px solid #555; font: inherit; cursor: pointer; }
 .info-heart button.on { border-color: #d33; color: #fff; }
 
