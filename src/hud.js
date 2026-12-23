@@ -1,5 +1,6 @@
 // src/hud.js — HUD (timer, fear pulse-wave, crosshair, BPM debug)
 // Inspired by 3d-force-graph data-binding pattern: canvas redraws on each data update
+import { isCalm } from './motion.js'
 
 /**
  * Screen angle from the view centre to dirVec, in radians, clockwise positive
@@ -255,7 +256,7 @@ export class HUD {
         const now = performance.now()
         if (now - this._hitFlashLast < 350) return
         this._hitFlashLast = now
-        const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        const calm = isCalm()
         el.style.transition = calm ? 'opacity 0.5s ease-out' : 'opacity 0.12s ease-out'
         el.style.opacity = calm ? '0.25' : '0.45'
         clearTimeout(this._hitFlashTimer)
@@ -269,8 +270,8 @@ export class HUD {
         if (!this.voicePulseEl) return
         // At most one pulse per 1.2 s: each pulse is two full-screen changes
         const now = performance.now()
-        if (now - this._voicePulseLast < 1200) return
-        this._voicePulseLast = now
+        if (now - this._voicePulseLast < 1200 || now - this._hitFlashLast < 350) return
+        this._voicePulseLast = this._hitFlashLast = now   // one shared gap, so both together stay under 3 a second
         this.voicePulseEl.classList.add('active')
         window.clearTimeout(this._voicePulseTimer)
         this._voicePulseTimer = window.setTimeout(() => {

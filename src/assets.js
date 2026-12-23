@@ -5,6 +5,10 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
+import { getSetting } from './settings.js'
+
+// Read once: a change counts from the next page load, so the map and the effects never disagree
+const CHOSEN_QUALITY = getSetting('graphics')
 
 /** Weak devices (phones, low RAM or few cores, or ?lowspec=1) load the smaller phone set. */
 export function isWeakDevice() {
@@ -17,11 +21,12 @@ export function isWeakDevice() {
 
 /**
  * Graphics quality for the map and the effects: 'low' on phones, tablets and weak computers, else 'high'.
- * ?quality=high or ?quality=low chooses it by hand. The picture's resolution is separate (engine.js, by frame rate).
+ * ?quality=high or ?quality=low chooses it by hand, then the player's graphics setting. The picture's resolution is separate (engine.js, by frame rate).
  */
 export function graphicsQuality() {
     const forced = new URLSearchParams(window.location.search).get('quality')
     if (forced === 'high' || forced === 'low') return forced
+    if (CHOSEN_QUALITY !== 'auto') return CHOSEN_QUALITY
     const touch = window.matchMedia?.('(pointer: coarse)').matches ?? false   // also iPads, which call themselves a Mac
     return touch || isWeakDevice() ? 'low' : 'high'
 }

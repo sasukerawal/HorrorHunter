@@ -26,6 +26,9 @@ import { VoiceChat } from './voice.js'
 import * as THREE from 'three'
 import * as effectsHook from './effectsHook.js'
 import { matchSecondsLeft, finalAtFromExit } from './matchClock.js'
+import { getSetting, onSetting } from './settings.js'
+import { isCalm, onMotion } from './motion.js'
+import { setupSettingsPanel } from './settingsPanel.js'
 
 // Surface any runtime error loudly — a crashed RAF loop otherwise looks like
 // "nothing works" (no shooting, no movement) with an empty screen.
@@ -44,6 +47,18 @@ const hud = new HUD()
 const lobby = new Lobby(net)
 const audio = new AudioSystem()
 const soundHooks = createSoundHooks(audio)
+// The player's settings, applied at once. Look speed and invert are read in player.js, graphics in assets.js.
+audio.setMasterVolume(getSetting('volume'))
+onSetting((name, value) => {
+    if (name === 'volume') audio.setMasterVolume(value)
+    if (name === 'fov') engine._applyFov()
+})
+onMotion((calm) => {
+    effectsHook.setReducedFlashing(calm)
+    if (steadyRing) steadyRing.reducedMotion = calm
+    if (heartSound) heartSound.reducedMotion = calm
+})
+setupSettingsPanel()
 // Small scares come at a chosen moment (src/scareDirector.js), not at random ones
 audio.setDirected(true)
 const scares = createScareDirector({
@@ -374,7 +389,7 @@ async function finishLoad() {
         const fxq = effectsHook.parseFxParam(location.search)
         if (!fxq.off) {
             try {
-                effectsHook.attach(engine, engine.mapData, graphicsQuality(), window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+                effectsHook.attach(engine, engine.mapData, graphicsQuality(), isCalm())
                 effectsHook.applyOnly(fxq.only)
             } catch (e) { console.error('[fx] attach failed, effects are off:', e) }
         }
@@ -392,7 +407,7 @@ async function finishLoad() {
         // the prey's steady ring (R / tap the heart / Y); the heard beat follows the server's beat
         if (role === 'prey') {
             steadyRing?.unmount()
-            const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false
+            const reducedMotion = isCalm()
             steadyRing = new SteadyRing({ fear: fearSystem, send: (_t, d) => net.steady(d), reducedMotion, storage: localStorage })
             steadyRing.mount(document, document.getElementById('hud-bpm'))
             heartSound = new HeartSound({ audio, reducedMotion })   // pref from localStorage
@@ -795,18 +810,18 @@ function showControlsIntro(assignedRole) {
     document.getElementById('ci-objective').textContent = d.obj
 
     document.getElementById('ci-body').innerHTML = `
-        <div class="ci-section-label">CONTROLS</div>
+        <div><div class="ci-section-label">CONTROLS</div>
         ${d.controls.map(([k, a]) => `
             <div class="ci-row">
                 <span class="ci-key">${k}</span>
                 <span class="ci-action">${a}</span>
-            </div>`).join('')}
-        <div class="ci-section-label">ABILITIES</div>
+            </div>`).join('')}</div>
+        <div><div class="ci-section-label">ABILITIES</div>
         ${d.abilities.map(([n, desc]) => `
             <div class="ci-ability-row">
                 <div class="ci-ability-name">${n}</div>
                 <div class="ci-ability-desc">${desc}</div>
-            </div>`).join('')}
+            </div>`).join('')}</div>
     `
 
     overlay.classList.remove('hidden')

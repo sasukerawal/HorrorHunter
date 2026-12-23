@@ -1,6 +1,8 @@
 // src/player.js — FPS Player Controller (accel/friction physics, coyote, jump-buffer, wall-slide, phase, hide)
 import * as THREE from 'three'
 import { showHideFrame } from './hideFrame.js'
+import { getSetting } from './settings.js'
+import { isCalm } from './motion.js'
 
 const COYOTE_TIME      = 0.10
 const JUMP_BUFFER      = 0.15
@@ -132,10 +134,11 @@ export class Player {
         this._createPeerMesh()
     }
 
-    // Public: apply camera look delta from touch/gamepad sources
-    applyLookDelta(dx, dy) {
-        this.euler.y -= dx * this.mouseSensitivity
-        this.euler.x -= dy * this.mouseSensitivity
+    // Turn the view by radians before the player's settings (look speed, invert up and down). Mouse, touch and gamepad all come here
+    _turn(yaw, pitch) {
+        const k = getSetting('sensitivity')
+        this.euler.y -= yaw * k
+        this.euler.x -= pitch * (getSetting('invertY') ? -k : k)
         this.euler.x = Math.max(-Math.PI / 2 + 0.01, Math.min(Math.PI / 2 - 0.01, this.euler.x))
         if (this.isHiding) {
             const min = this.hideYawCenter - HIDE_YAW_RANGE
@@ -145,6 +148,9 @@ export class Player {
         }
         this.camera.quaternion.setFromEuler(this.euler)
     }
+
+    // Public: a look movement in pixels (mouse and touch)
+    applyLookDelta(dx, dy) { this._turn(dx * this.mouseSensitivity, dy * this.mouseSensitivity) }
 
     // Public: analogue stick from the on-screen joystick (y positive = down)
     setTouchMove(x, y) { this._radial(x, y, this._touchMove) }
@@ -213,6 +219,7 @@ export class Player {
         document.addEventListener('click', () => {
             // Touch-ui is decided by the input actually used (see main.js), not by the device
             if (document.body.classList.contains('touch-ui')) return
+            if (document.body.classList.contains('info-open')) return   // help or settings: the mouse stays free
             if (document.getElementById('ui-overlay').classList.contains('hidden')) {
                 document.body.requestPointerLock()?.catch?.(() => {})   // refused right after Esc: the next click asks again
             }
@@ -228,17 +235,7 @@ export class Player {
         document.addEventListener('mousemove', (e) => {
             if (!this.isLocked) return
             this.euler.setFromQuaternion(this.camera.quaternion)
-            this.euler.y -= e.movementX * this.mouseSensitivity
-            this.euler.x -= e.movementY * this.mouseSensitivity
-            this.euler.x = Math.max(-Math.PI / 2 + 0.01, Math.min(Math.PI / 2 - 0.01, this.euler.x))
-            // Locker yaw clamp
-            if (this.isHiding) {
-                const min = this.hideYawCenter - HIDE_YAW_RANGE
-                const max = this.hideYawCenter + HIDE_YAW_RANGE
-                if (this.euler.y < min) this.euler.y = min
-                if (this.euler.y > max) this.euler.y = max
-            }
-            this.camera.quaternion.setFromEuler(this.euler)
+            this.applyLookDelta(e.movementX, e.movementY)
         })
 
         document.addEventListener('keydown', (e) => {
@@ -437,6 +434,7 @@ export class Player {
     }
 
     shakeCamera(duration = 0.35, intensity = 0.08) {
+        if (isCalm()) return
         this.shakeTimer = Math.max(this.shakeTimer, duration)
         this.shakeIntensity = Math.max(this.shakeIntensity, intensity)
         this.shakeAmount = Math.max(this.shakeAmount, intensity)
@@ -604,10 +602,7 @@ export class Player {
         // Gamepad right stick — camera look
         if (this._gpLook.lengthSq() > 0.01) {
             const sens = 0.04
-            this.euler.y -= this._gpLook.x * sens
-            this.euler.x -= this._gpLook.y * sens
-            this.euler.x  = Math.max(-Math.PI / 2 + 0.01, Math.min(Math.PI / 2 - 0.01, this.euler.x))
-            this.camera.quaternion.setFromEuler(this.euler)
+            this._turn(this._gpLook.x * sens, this._gpLook.y * sens)
         }
 
         // Dash (Prey only, disabled if fear too high)
@@ -684,6 +679,7 @@ export class Player {
     }
 
     _applyCameraShake(dt) {
+        if (isCalm()) { this.shakeTimer = this.shakeIntensity = this.shakeAmount = 0; return }   // also a shake that has begun
         if (this.shakeTimer > 0) {
             const amount = this.shakeIntensity
             this.camera.position.x += (Math.random() - 0.5) * amount

@@ -6,6 +6,7 @@ import PUBLIC from '../shared/rules-public.json'
 import { PHASE_DURATION, PHASE_COOLDOWN } from './player.js'
 import { FULL_MS, REST_MS } from './steady.js'
 import { getHeartPref, setHeartPref, PREFS } from './heartSound.js'
+import { openSettings, closeSettings, settingsOpen } from './settingsPanel.js'
 
 // every number the texts show: the public rules (one JSON file, read by server/match.cjs too), and the client constants of phase and steady heart
 const rules = {
@@ -100,6 +101,7 @@ function openOverlay(tab) {
     open = true
     activeTab = tab || (role === 'hunter' ? 'hunter' : 'prey')
     wasLocked = document.pointerLockElement === document.body
+    if (wasLocked) document.exitPointerLock()     // the mouse can press the buttons here
     overlay.classList.remove('hidden')
     document.body.classList.add('info-open')
     render()
@@ -107,14 +109,26 @@ function openOverlay(tab) {
     onOpenCb?.()                      // the game releases held keys and touches here
 }
 
-function closeOverlay() {
-    if (!open) return
+function hideOverlay() {
     open = false
     overlay.classList.add('hidden')
     document.body.classList.remove('info-open')
     onCloseCb?.()
+}
+
+function closeOverlay() {
+    if (!open) return
+    hideOverlay()
+    takeMouse()
+}
+
+// back to the game: the mouse as it was before the help. If the browser refuses, the next click takes it (player.js)
+function takeMouse() {
     if (wasLocked && role && role !== 'lobby') document.body.requestPointerLock?.()?.catch?.(() => {})
 }
+
+// the settings take the place of the help; closing them goes back to the game
+function toSettings() { hideOverlay(); openSettings({ onClose: takeMouse }) }
 
 function toggle(tab) { open ? closeOverlay() : openOverlay(tab) }
 
@@ -132,13 +146,16 @@ function buildDom() {
         '</div><button type="button" class="info-close" aria-label="Close help">×</button></div>' +
         '<div class="info-body"></div>' +
         '<div class="info-heart" role="group" aria-label="Heartbeat"><span>Heartbeat</span>' +
-        '<button type="button" data-heart="full">FULL</button><button type="button" data-heart="quiet">QUIET</button><button type="button" data-heart="off">OFF</button></div>' +
+        '<button type="button" data-heart="full">FULL</button><button type="button" data-heart="quiet">QUIET</button><button type="button" data-heart="off">OFF</button>' +
+        '<button type="button" class="info-settings">SETTINGS</button></div>' +
         '<p class="info-foot">Press I or Esc to close · the match keeps running</p>' +
         '</div>'
     document.body.appendChild(overlay)
     body = overlay.querySelector('.info-body')
     overlay.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)))
     overlay.querySelector('.info-close').addEventListener('click', closeOverlay)
+    overlay.querySelector('.info-settings').addEventListener('click', toSettings)
+    window.addEventListener('heart-pref', syncHeartUi)
     overlay.querySelectorAll('[data-heart]').forEach(b => b.addEventListener('click', () => setHeart(b.dataset.heart)))
     syncHeartUi()
     btn = document.createElement('button')
@@ -161,7 +178,6 @@ export function heartPref() { return getHeartPref() }
 export function setHeart(v) {
     if (!setHeartPref(v)) return
     window.dispatchEvent(new CustomEvent('heart-pref', { detail: v }))
-    syncHeartUi()
 }
 export function cycleHeart() { const i = PREFS.indexOf(getHeartPref()); setHeart(PREFS[(i + 1) % PREFS.length]) }
 // the overlay buttons and the lobby button show the saved value
@@ -172,13 +188,20 @@ export function syncHeartUi() {
     if (lb) lb.textContent = 'HEARTBEAT: ' + HEART_LABEL[v]
 }
 
+const SCROLL_KEYS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']
+function keepFocus(e) {
+    const stops = [...overlay.querySelectorAll('button')]
+    const at = stops.indexOf(document.activeElement)
+    if (e.shiftKey ? at <= 0 : at === stops.length - 1 || at === -1) { e.preventDefault(); stops.at(e.shiftKey ? -1 : 0).focus() }
+}
+
 function pollPad() {
     const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : []
     const a = pads.some(p => p.buttons[0] && p.buttons[0].pressed)     // A: the heartbeat setting, while help is open
     if (open && a && !padA) cycleHeart()
     padA = a
     const back = pads.some(p => p.buttons[8] && p.buttons[8].pressed)   // Back / View
-    if (back && !padBack) toggle()
+    if (back && !padBack) settingsOpen() ? closeSettings() : toggle()
     padBack = back
     rafId = requestAnimationFrame(pollPad)
 }
@@ -198,7 +221,13 @@ export function setupInfoOverlay({ getRules = () => ({}), getRole = () => null, 
     refresh()
     document.addEventListener('keydown', e => {
         // while the help is open, game keys do not reach the player (I and Esc still work; typing is left alone)
-        if (open && e.code !== 'KeyI' && e.code !== 'Escape' && !isTyping(e)) { e.stopPropagation(); e.preventDefault(); return }
+        // Tab and the keys that press a button work inside the help
+        if (open && e.code !== 'KeyI' && e.code !== 'Escape' && !isTyping(e)) {
+            e.stopPropagation()
+            if (e.key === 'Tab') keepFocus(e)
+            else if (!((e.key === 'Enter' || e.key === ' ') && overlay.contains(document.activeElement)) && !SCROLL_KEYS.includes(e.key)) e.preventDefault()
+            return
+        }
         if (e.code === 'KeyI' && !e.repeat && !isTyping(e)) { e.preventDefault(); toggle(); return }
         if (e.code === 'Escape' && open) { e.preventDefault(); closeOverlay() }
     }, true)

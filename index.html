@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="reduced-motion">
 
 <head>
   <meta charset="UTF-8" />
@@ -142,6 +142,7 @@
       <p id="status-msg" class="status-msg">Choose to Host or Join a game</p>
 
       <button id="btn-credits" class="btn btn-credits" type="button">CREDITS</button>
+      <button id="btn-settings" class="btn btn-credits" type="button">SETTINGS</button>
       <button id="btn-heart" class="btn btn-credits" type="button">HEARTBEAT: FULL</button>
     </div>
 
@@ -266,8 +267,8 @@
       <div id="ci-body"></div>
       <div id="ci-footer">
         <div id="ci-countdown">Starting in <span id="ci-cdown">3</span>…</div>
-        <div id="ci-skip">TAP / CLICK TO SKIP</div>
-        <div id="ci-help">Press I for help</div>
+        <div id="ci-skip" class="kb-only">TAP / CLICK TO SKIP</div>
+        <div id="ci-help"><span class="kb-only">Press I</span><span class="touch-only">Tap i</span> for help</div>
       </div>
     </div>
   </div>

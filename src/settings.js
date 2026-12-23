@@ -44,7 +44,8 @@ export function setSetting(name, value) {
     return true
 }
 
-export function resetSettings() { for (const n of SETTING_NAMES) setSetting(n, SPEC[n].def) }
+/** Back to the defaults: all settings, or only the named ones. */
+export function resetSettings(names = SETTING_NAMES) { for (const n of names) setSetting(n, SPEC[n].def) }
 
 /** fn(name, value) on every change. Returns a function that stops it. */
 export function onSetting(fn) { listeners.add(fn); return () => listeners.delete(fn) }
