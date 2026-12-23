@@ -63,7 +63,7 @@ Phone items are tested in a simulated phone (Chrome), not on a real one.
 - [ ] Hospital built with plain walls and playtested
 - [x] Random exit from three; start positions far apart
 - [x] Lockers against walls, with the player able to see out
-- [x] Vents for prey only
+- [x] Every opening is usable by hunter and prey (the prey-only vents were removed)
 - [x] Heart monitors: calming two opens the exit early
 - [x] Pulse sense for the hunter
 - [x] Hunter can pull prey out of lockers
@@ -154,3 +154,7 @@ Phone items are tested in a simulated phone (Chrome), not on a real one.
 - [ ] Voice between different home networks
 - [x] Net gun, flashlight, heart monitor, lockers and gurney modelled with Sculta, no extra draw calls
 - [x] Nine more props with Sculta: colliders and draw calls unchanged, busiest view not heavier than about 1.5%
+- [x] Sound much quieter and softer (measured; nobody has listened yet)
+- [x] Phasing only through walls with a free room behind them, never stuck
+- [x] Doors do not close on players
+- [x] Dash and jump without being pulled back

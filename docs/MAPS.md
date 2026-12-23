@@ -13,7 +13,7 @@
 | Map | Feel | Layout | What makes it different |
 |---|---|---|---|
 | **The Hospital** | Abandoned, cold, failing lights | 14 rooms, split main corridor | Learnable first map; long corridor views favour the hunter, side rooms favour prey |
-| **The Lab** | Sterile, humming, too clean | 13 rooms, a ring around the Heart Chamber | Glass walls: you can see each other but not shoot through |
+| **The Lab** | Sterile, humming, too clean | 13 rooms, a ring around the Heart Chamber | Glass walls on two sides of the Heart Chamber: you can see each other but not shoot through |
 | **The Overgrown Wing** | Flesh and roots over old wards | 11 rooms, tight and winding | Water ripples and splashes show movement; growth spreads during the match |
 
 Checked by script: no overlapping rooms, every door fits, every room can be reached and has at least two exits, and no single blocked room cuts off another. Distances and balance still need playtesting. Room data is in [map-layouts.json](map-layouts.json).
@@ -21,7 +21,7 @@ Checked by script: no overlapping rooms, every door fits, every room can be reac
 ### Rules for every map
 - One of three exits is picked at random each match.
 - Start positions are far apart and never beside the exit.
-- Vents are for prey only. They are shortcuts, not hiding places.
+- Every opening is a full-height door that both roles can use.
 - Each room has a landmark, so players can tell where they are without a minimap.
 - Lockers stand against walls, never on start points, and leave the player able to see out.
 - The server and players use the same map data. Only the chosen map is downloaded.

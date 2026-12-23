@@ -123,7 +123,7 @@ Mechanics ([full guide](../wip/research-mechanics.md)):
 
 ## Decisions and findings, 2026-12-22 (first builds)
 
-- **Vents** look 1.2 m high. Prey pass through (the camera is lowered inside), hunters are blocked, and shots are blocked above the opening.
+- **No opening is for one role only** (user, 2026-12-22): the hunter cannot crouch, so the low prey-only vents are normal doors now. The validator refuses a `vents` list, and `tests/reach.test.mjs` proves with the real colliders that the hunter reaches everything the prey reaches.
 - **Match length:** simulated 1v1 matches ended after about 24 s. The target is 150-300 s. Bots are not people, so any change also needs real play.
 - **Effects must not ship** until the flashing test is itself proven and shows fewer than 3 flashes per second.
 - **Net gun stays as it is today:** each hit costs 1 health and three hits catch a prey. The new rules had dropped this by mistake.
@@ -156,7 +156,7 @@ Mechanics ([full guide](../wip/research-mechanics.md)):
 - **Two kinds of fear in the effects** (22 Dec 2026): `fear` is the prey's fear and drives the building on every screen (veins, lights); `viewFear` is the player's own and drives tunnel vision and colour loss, always 0 for the hunter. The page already draws a dark border (`hud.js`), so the effects may add only a light one.
 - A phasing prey stays about 30% visible for the hunter, as in the old game (`setBodyPhasing` 0.7).
 - **One draw call per material** (22 Dec 2026): `src/world/batches.js` draws all static room meshes with `BatchedMesh`. The room meshes stay in the scene on layer 31 and are still switched with `mesh.visible`. Doors, exits and pickups are separate.
-- **Body height** (`player.height`) changes only by crouching. Never copy it from `position.y`: together with the floor check that lifted the prey 22 m.
+- **Body height** (`player.height`) never changes. Never copy it from `position.y`: together with the floor check that lifted the prey 22 m.
 
 - **Flashlight limit is per pixel, not by rays.** `LIGHT_LIMIT` in `src/engine.js` compresses direct light in the shader for every lit material. Do not bring back test rays: room objects are in batched meshes on another layer, so rays miss them.
 - **Corner order follows the normal.** `fixWinding` in `src/world/emitter.js` does this for all map geometry; without it the flashlight leaves a surface dark. New geometry built elsewhere must do the same.
@@ -177,7 +177,7 @@ Mechanics ([full guide](../wip/research-mechanics.md)):
 - **Origin check** is in `server/index.cjs` (`allowRequest`), not only in CORS. A connection without an Origin header is allowed: a web page cannot leave it out.
 - **Tests must not contain paths of a personal computer** (public repo) and must check their own project folder by default.
 - **Dash is off above 80% fear** (`fear.js`, `dashEnabled`), as in the original game.
-- **Glass walls** (Lab, heart chamber): seeing goes through, acting does not (net, catch, locker pull, movement). The server needs separate checks for sight and reach. Found 2026-12-22: the server treated glass as solid, so players behind it were invisible; being fixed.
+- **Glass walls** (Lab, heart chamber, only its north and south walls: `"glass": "x"` in the map): seeing goes through, acting does not (net, catch, locker pull, movement). All four sides were glass until the hunter got doors on every side: in simulated duels of good players the hunter then won 95%. With two glass sides and no west door it is 77%, between Hospital (62%) and Overgrown (81%).
 - **Voice fallback:** `voiceData` carries the list of players who need it; the server sends only to them. Playback skips when more than 0.3 s behind.
 - **Exit distance** (12 m on foot) counts for the prey starts only, otherwise the Hospital chapel is never chosen (decided 2026-12-22, being changed).
 - **Portrait view:** vertical limit 90 degrees stays (about 50 across on a phone); the lobby suggests turning the phone.
@@ -185,7 +185,7 @@ Mechanics ([full guide](../wip/research-mechanics.md)):
 - **Growth in the Overgrown** (`src/world/growth.js`): drawn by the wall, ceiling and floor materials, so no geometry, draw calls or colliders. One texture made in code stores when a strand reaches each point; the shared match clock reveals it, room by room from the heart. Fear speeds it up by at most a third. The middle of the floor stays free. A theme switches it on with `growth: { origin }`. Separate meshes were tried twice and looked like loose sticks or could not be seen.
 
 - **Watching after being caught:** a player who is out sees exactly what one living prey sees, never the hunter's view. Living players do not hear players who are out.
-- **Sound loudness:** all sound is made in code. The total peaks at 0.7 at most, and a jump scare is at most about 14 dB louder than the seconds before it, so that nobody is hurt with the volume turned up.
+- **Sound loudness:** all sound is made in code, one level per sound in `LEVEL` (src/audio.js). The user found the old mix annoying and too loud; it is 11 to 13 dB quieter over a match since 2026-12-22, the hunter has no own heartbeat, and the ambience comes and goes. Peak limit 0.28 at the default volume, scare about 10 dB over the seconds before it. **Do not measure a sound at time 0 of an offline render:** Chrome's compressor lets nothing through there, and the old mix was tuned 15 dB too loud because of it. Guards: `tests/loudness.test.mjs`, `tests/loudness.browser.cjs`.
 - **Graphics quality** (`graphicsQuality()` in `src/assets.js`): light on phones, tablets and weak computers, full elsewhere; `?quality=high` or `low` forces it. `?lowspec=1` also lowers the resolution on PCs and is meant for tests. New effects in shared materials need their own uniform names and a run in a real match with all effects on.
 - **Sound rules:** the hunter hears the heartbeat of a near prey (under 10 m, faster with fear). Hidden and phasing players are silent. Take the listener's direction from the camera's world direction, never from `camera.rotation.y` (different rotation order, wrong beyond a quarter turn).
 - **Jump scare:** own creature modelled in code (`tools/scare-face.html`), three pictures in `public/scare/`. The mouth tears open while it lunges. The old pictures are gone.
@@ -236,3 +236,8 @@ Mechanics ([full guide](../wip/research-mechanics.md)):
 - **An open prey microphone** also sends panic and breathing warnings to a hunter within 22 m, even when V is not held. The game says so before asking; the switch turns it off.
 - **More models, same day:** barrel, crate, chair, tipped gurney, shelf rack, bed, wheelchair, drip stand and plant. A model has no collider of its own: `c.solid()` in props.js adds one, and those sizes stay as they were. Curtains are drawn with one face instead of two (the material shows both sides), which pays for most of the new models.
 - **Checking weight:** compare total triangles, the busiest view and draw calls with the version before, on all three maps, in both qualities.
+
+## Phasing, doors and jumps (2026-12-22)
+- **Phase rule** (user): through a wall only when a room with free standing space is right behind it (`shared/phase.js`, used by page and server). Otherwise refused at no cost, with a message. Nobody ends inside a wall: the crossing is finished or the prey goes to the nearest side. Furniture stays solid. With no wall within 1.2 m it is a short dodge.
+- **A door does not close** while someone stands in the doorway (`door.clearM`): it trapped them.
+- **Speed in the air:** the air let a jump keep dash speed (2.5x), more than the server allows, and the player was pulled back. Anything faster than walking speed now fades in the air as on the ground.

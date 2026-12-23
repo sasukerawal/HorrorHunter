@@ -14,16 +14,20 @@
 - Decoy, hold breath, blackout, steady heart, first aid
 - Settings, reduced motion, share link, microphone switch, privacy panel
 - New net gun, flashlight and 13 props (Sculta): heart monitor, locker body and front, gurney, tipped gurney, bed, wheelchair, drip stand, rack, chair, crate, barrel, plant
+- Quieter, softer sound; phasing only into a free room; every door usable by the hunter
 - **Loud and quiet floors** and **better-timed scares** (user's choice, 2026-12-22)
 
 ## Last test results (2026-12-22, Phase 6 together)
 | Check | Result |
 |---|---|
-| Automatic tests | 40 files, all pass |
+| Automatic tests | 43 files, all pass |
 | Hidden prey never sent, security suite, game suite | Pass (game suite 19 of 19) |
 | Two real browsers on all three maps | Voice both ways, no page errors, no security-header violations |
 | Hits | Every aimed shot counts, except while the hunter is stunned by a jump scare |
 | Join link, sleeping server, full room, mic off, settings, phone sizes | Pass |
+| Phasing | Every wall of the three maps from both sides, 3,600 random plays with delay, 11 crossings in real browsers: never stuck, no pull-backs |
+| Doors | The hunter reaches everything the prey reaches on all maps; all seven new doors walked both ways with real keys |
+| Balance (simulated duels, good players) | Hunter wins 62% Hospital, 77% Lab, 81% Overgrown (new players: 46, 59, 63%) |
 | Weight | Script 0.5 MB compressed. Hospital: 17 (phone) to 20 (PC) draw calls at most, unchanged by the new models; up to 6% more triangles in view |
 | Speed on this PC, in a match | About 235 fps; single hitches of 0.11 to 0.16 s for the hunter near the start |
 
@@ -36,6 +40,7 @@
 - PLAY AGAIN reloads the page before it returns to the room
 - The game suite's fear check proves nothing (fear stays 0 in it)
 - `textures/` and `assets-unused/` (81 MB) are still in the repo; the game does not use them
+- The new sound mix is measured, nobody has listened to it
 - Not tested: a real phone, real people, players on different home networks (voice then needs a TURN server or uses the slower way through the server)
 
 - Render did not deploy by itself after a push (all earlier deploys were manual). Check it after each push
