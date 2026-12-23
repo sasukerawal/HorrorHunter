@@ -1765,7 +1765,7 @@ body.pad-on:not(.touch-ui) .kb-only { display: none; }
 .set-row legend { float: left; padding-bottom: 8px; }
 .set-row input[type="range"], .set-options, .set-note { grid-column: 1 / -1; }
 .set-value { color: var(--cyan); }
-.set-row input[type="range"] { width: 100%; height: 44px; accent-color: var(--cyan); cursor: pointer; }
+.set-row input[type="range"] { width: 100%; height: 44px; accent-color: var(--cyan); cursor: pointer; touch-action: pan-y; }
 .set-check { min-height: 52px; cursor: pointer; }
 .set-check input { width: 28px; height: 28px; accent-color: var(--cyan); cursor: pointer; }
 .set-options { clear: both; display: flex; gap: 8px; }
@@ -1805,12 +1805,17 @@ body.pad-on:not(.touch-ui) .kb-only { display: none; }
   #ci-skip, #ci-help { margin-top: 2px; }
 }
 
-/* landscape phones: controls and abilities side by side, the last lines in one row */
+/* PC and landscape phones: controls and abilities side by side, so nothing is cut off */
+@media (min-width: 640px) {
+  #controls-intro-box { max-width: 860px; }
+  #ci-body { display: grid; grid-template-columns: 2fr 3fr; gap: 0 24px; }
+}
+
+/* landscape phones: the last lines in one row */
 @media (max-height: 500px) {
-  #controls-intro-box { max-width: 860px; padding: 8px 16px; }
+  #controls-intro-box { padding: 8px 16px; }
   #ci-role { font-size: 1.3rem; margin-bottom: 2px; }
   #ci-objective { margin-bottom: 2px; padding-bottom: 4px; }
-  #ci-body { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; }
   .ci-section-label { margin-top: 4px; margin-bottom: 2px; }
   .ci-row { padding: 1px 0; }
   .ci-ability-row { padding: 2px 0; }

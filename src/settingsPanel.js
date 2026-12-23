@@ -37,6 +37,10 @@ function rangeRow({ name, label, min, max, step, show, note }) {
     input.dataset.setting = name
     const out = el('output', { className: 'set-value', htmlFor: id })
     input.addEventListener('input', () => write(name, Number(input.value)))
+    // A finger that only scrolls the panel must not move the slider under it: the browser cancels the touch, the old value returns
+    let before = null
+    input.addEventListener('pointerdown', () => { before = read(name) })
+    input.addEventListener('pointercancel', () => { if (before !== null) write(name, before); input.sync() })
     input.sync = () => {
         input.value = read(name)
         out.textContent = show(read(name))
